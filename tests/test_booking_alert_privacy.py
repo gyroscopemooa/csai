@@ -1,0 +1,37 @@
+"""Privacy checks for reservation email links and retention audit."""
+import logging
+from test_app import owner,post,public,draft,confirm,setup_booking
+from store import db,one
+import booking_notifications as bn
+
+def test_bearer_links_are_redacted_from_access_log():
+    target='/booking-email/verify/secret-test-token?x=secret'
+    r=logging.LogRecord('uvicorn.access',20,'',0,'%s - "%s %s HTTP/%s" %d',('127.0.0.1','GET',target,'1.1',200),None)
+    assert bn.BookingTokenLogFilter().filter(r)
+    assert 'secret' not in r.getMessage()
+    assert '[redacted]' in r.getMessage()
+
+def test_token_page_headers():
+    r=bn.token_page('verify')
+    assert r.headers['cache-control']=='no-store'
+    assert r.headers['referrer-policy']=='no-referrer'
+    assert "frame-ancestors 'none'" in r.headers['content-security-policy']
+
+def test_optout_skips_queued_email_without_removing_records():
+    c=setup_booking(auto=False)
+    post(c,'/api/demo/billing',{'plan':'lite','addons':['auto_booking','email']})
+    u,t=public(c);b=draft(u,t);assert confirm(u,t,b).status_code==200
+    post(u,'/api/customer/bookings/'+b['id']+'/email',{'token':t,'confirmation':b['token'],'email':'privacy-test@example.com','consent':True})
+    with db() as conn:
+        ws=one(conn,'SELECT ws FROM session WHERE token=?',(c.cookies.get('csai_session'),))['ws']
+        m=bn.contact(conn,ws,'',b['id'])
+    assert u.post('/booking-email/unsubscribe/'+m['unsubscribe_token']).status_code==200
+    info=c.get('/api/booking-notifications/'+b['id']).json()
+    assert not info['active']
+    assert info['deliveries'][0]['state']=='skipped'
+    assert bn.tick(ws)==0
+    audit=c.get('/api/booking-alert-retention').json()
+    assert audit['automatic_deletion'] is False and audit['email_inactive']==1
+    assert 'privacy-test' not in str(audit)
+    other=owner();post(other,'/api/demo/billing',{'plan':'lite','addons':['email']})
+    assert other.get('/api/booking-alert-retention').json()['email_contacts']==0
