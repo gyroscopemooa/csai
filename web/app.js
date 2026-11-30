@@ -1808,18 +1808,21 @@ function previewBookingAlertText(id,agent){
  modal('예약 알림 문구 예시',stack(helperText('상태별 의미를 확인하는 예시입니다. 실제 이메일에는 예약번호·일시·수신 해제 안내가 포함됩니다. 문자·알림톡은 실제 발송 전 승인된 문구가 필요합니다.')+bookingAlertEventKeys.map(key=>section('booking-text-'+key,bookingMailKinds[key],'<p>'+e(text[key])+'</p>')).join('')+actionGroup(btn('돌아가기','openCustomerBookingAlerts('+args+')'))));
 }
 
-async function openBookingAlertDefaults(){
+async function openBookingAlertDefaults(agent=''){
  await act(async()=>{
-  const p=await api('/api/booking-alert-defaults');
-  modal('업체 기본 예약 알림',stack(
-   helperText('모든 브랜드의 예약에 기본 적용됩니다. 개별 예약에서 저장한 발송 조건은 우선 적용됩니다. 고객 수신 동의 및 채널 인증은 계속 필요합니다.')+
+  const p=await api('/api/booking-alert-defaults?agent='+enc(agent));
+  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[];
+  modal('기본 예약 알림',stack(
+   label('적용 범위',select('booking-default-agent',[['','업체 공통'],...brands.map(x=>[x.id,x.settings.brand||'추가 브랜드'])],agent))+
+   actionGroup(btn('선택한 브랜드 설정 열기',"openBookingAlertDefaults(val('booking-default-agent'))"))+
+   helperText(agent?'이 브랜드만 독립적으로 저장합니다. 저장 전에는 업체 공통 기본값을 사용합니다. 개별 예약 설정이 가장 우선합니다.':'독립 설정이 없는 브랜드에 적용됩니다. 개별 예약 설정이 가장 우선합니다. 고객 수신 동의 및 채널 인증은 계속 필요합니다.')+
    section('booking-default-policy','기본 발송 조건',stack(bookingAlertEventKeys.map(key=>checkbox('booking-default-'+key,bookingMailKinds[key],{checked:p.events.includes(key)})).join('')+label('방문 전 알림 시간',select('booking-default-hours',[2,3,6,12,24,48,72].map(h=>[String(h),h+'시간 전']),String(p.hours)))))+
    section('booking-default-templates','이메일 추가 안내 문구',stack(
     helperText('필수 예약 정보와 수신 해제 안내는 자동으로 유지됩니다. 추가 안내는 최대 300자이며 SMS·알림톡 실발송에는 적용되지 않습니다.')+
     helperText('사용 가능한 변수: {{업체명}}, {{예약번호}}, {{예약일시}}, {{알림유형}}')+
     bookingAlertEventKeys.map(key=>label(bookingMailKinds[key],'<textarea id="booking-template-'+key+'" maxlength="300" rows="3">'+e(p.templates[key]||'')+'</textarea>')).join('')+
     actionGroup(btn('문구 미리보기','previewDefaultBookingTemplate()'))+'<div id="booking-template-preview" aria-live="polite"></div>'))+
-   actionFooter([btn('저장','saveBookingAlertDefaults()','primary')]),{gap:'sections'}));
+   actionFooter([btn('저장','saveBookingAlertDefaults('+JSON.stringify(agent)+')','primary')]),{gap:'sections'}));
  });
 }
 function bookingDefaultTemplates(){
@@ -1830,10 +1833,31 @@ function previewDefaultBookingTemplate(){
  const values={'업체명':'예시 업체','예약번호':'DEMO-001','예약일시':'2026-12-01 14:00','알림유형':''};
  el.innerHTML=helperText('예시 데이터로 치환한 추가 안내 문구입니다.')+bookingAlertEventKeys.map(key=>{const body=templates[key].replace(/\{\{([^{}]+)\}\}/g,(match,name)=>name==='알림유형'?bookingMailKinds[key]:(values[name]??match));return section('booking-template-example-'+key,bookingMailKinds[key],'<p style="white-space:pre-wrap">'+e(body||'추가 안내 없음')+'</p>');}).join('');
 }
-async function saveBookingAlertDefaults(){
+async function saveBookingAlertDefaults(agent=''){
  await act(async()=>{
-  await api('/api/booking-alert-defaults',{events:bookingAlertEventKeys.filter(key=>checked('booking-default-'+key)),hours:Number(val('booking-default-hours')),templates:bookingDefaultTemplates()});
-  toast('업체 기본 예약 알림 저장');await openBookingAlertDefaults();
+  await api('/api/booking-alert-defaults',{agent,events:bookingAlertEventKeys.filter(key=>checked('booking-default-'+key)),hours:Number(val('booking-default-hours')),templates:bookingDefaultTemplates()});
+  toast('기본 예약 알림 저장');await openBookingAlertDefaults(agent);
+ });
+}
+
+async function openBookingAlertHistory(days=30,agent='all',state='all'){
+ await act(async()=>{
+  const r=await api('/api/booking-alert-history?days='+enc(days)+'&agent='+enc(agent)+'&state='+enc(state));
+  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[];
+  const names=Object.fromEntries(brands.map(x=>[x.id,x.settings.brand||'추가 브랜드']));
+  const scope=[['all','전체 브랜드'],['','기본 브랜드'],...brands.map(x=>[x.id,names[x.id]])];
+  const stateOptions=[['all','전체 상태'],['attention','실패·확인 필요'],['queued','발송 대기'],['accepted','발송 요청 접수'],['simulated','모의 발송'],['skipped','제외']];
+  const count=(states)=>r.counts.filter(x=>states.includes(x.state)).reduce((sum,x)=>sum+x.total,0);
+  const total=r.counts.reduce((sum,x)=>sum+x.total,0);
+  modal('전체 예약 알림 기록',stack(
+   label('조회 기간',select('booking-history-days',[7,30,90].map(n=>[String(n),'최근 '+n+'일']),String(days)))+
+   label('브랜드',select('booking-history-agent',scope,agent))+
+   label('발송 상태',select('booking-history-state',stateOptions,state))+
+   actionGroup(btn('조회',"openBookingAlertHistory(Number(val('booking-history-days')),val('booking-history-agent'),val('booking-history-state'))",'primary'))+
+   section('booking-history-summary','발송 현황',helperText('전체 '+total.toLocaleString()+'건 · 확인 필요 '+count(['failed','rejected','uncertain']).toLocaleString()+'건 · 모의 발송 '+count(['simulated']).toLocaleString()+'건')+
+    table(['채널','상태','건수'],r.counts.map(x=>[x.channel,bookingMailStates[x.state]||x.state,x.total.toLocaleString()])))+
+   section('booking-history-records','최근 기록 (최대 100건)',helperText('접수는 실제 수신 완료를 의미하지 않습니다. 고객 연락처와 인증 정보는 표시하지 않습니다.')+
+    (r.records.length?r.records.map(x=>'<div class="line"><strong>'+e(x.channel+' · '+(bookingMailKinds[x.kind]||x.kind))+'</strong><small>'+e(bookingMailStates[x.state]||x.state)+'</small><p>'+e((x.agent?(names[x.agent]||'이전 브랜드'):'기본 브랜드')+' · '+x.booking)+'</p><p>'+e(new Date(x.created*1000).toLocaleString('ko-KR'))+'</p></div>').join(''):emptyState('조회된 발송 기록이 없습니다.'))),{gap:'sections'}));
  });
 }
 async function openCustomerBookingAlerts(id,agent=''){
@@ -1926,7 +1950,7 @@ function bookingBlockFields(prefix,s){return `<div class="booking-block-list" id
 function addBookingBlock(prefix){const list=document.getElementById(prefix+'-blocked');if(list.children.length>=100){toast('최대 100개까지 등록할 수 있습니다.');return;}list.insertAdjacentHTML('beforeend',bookingBlockRow());list.lastElementChild.querySelector('[data-block-name]').focus();}
 function readBookingBlocks(prefix){return [...document.getElementById(prefix+'-blocked').querySelectorAll('[data-booking-block]')].map(row=>{const get=k=>row.querySelector('[data-block-'+k+']'),kind=get('kind').value,all=get('all').checked;const rule={name:get('name').value.trim(),kind,start:all?'00:00':get('start').value,end:all?'24:00':get('end').value};if(kind==='date'){rule.from=get('from').value;rule.to=get('to').value||rule.from;if(!rule.from||rule.from>rule.to)throw Error('예약 불가 날짜를 확인하세요.');}else{rule.days=[...row.querySelectorAll('[data-block-day]:checked')].map(x=>+x.value);if(!rule.days.length)throw Error('반복 요일을 선택하세요.');}if(!rule.start||!rule.end||rule.start>=rule.end)throw Error('예약 불가 시간을 확인하세요.');return rule;});}
 function bookingScheduleFields(prefix,s){const p=prefix?prefix+'-':'',closed=prefix?'bc-closed':'closed';return `<div class="booking-settings-form">${label('시간대',input(p+'tz',s.timezone))}<div class="booking-settings-grid">${label('영업 시작',input(p+'open',s.open,'time'))}${label('영업 종료',input(p+'close',s.close,'time'))}${label('기본 소요시간(분)',input(p+'duration',s.duration,'number'))}${label('예약 사이 여유(분)',input(p+'buffer',s.buffer,'number'))}</div><p class="label">정기 휴무 요일</p><div class="booking-weekdays">${['월','화','수','목','금','토','일'].map((x,i)=>`<label><input type="checkbox" class="${closed}" value="${i}" ${s.closed_days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div></div>`;}
-function bookingSettings(){const readOnly=!has('calendar');if(readOnly&&!freeFeaturePreview())return locked('calendar','일정표 권한이 필요합니다.');const s=me.settings;return (readOnly?previewNotice('calendar','예약 설정 체험'):'')+pageTop('예약 설정','AI가 고객 예약을 접수할 수 있는 조건을 설정합니다.')+bookingProductGuide()+card('고객 예약 알림',helperText('업체 공통 발송 조건과 이메일 추가 안내 문구를 설정합니다.')+actionGroup((has('email')||localBookingMessagePreview())?btn('기본 알림 설정','openBookingAlertDefaults()','primary'):btn('이메일 이용권 안내',"go('alerts')")))+card('예약 가능 시간',bookingScheduleFields('',s))+card('예약 불가 일정',helperText('점심시간, 출장, 휴가 등 지정한 시간에는 신규 예약과 일정 변경이 차단됩니다. 기존 확정 예약은 유지됩니다.')+bookingBlockFields('main',s))+card('예약·결제 확인 연결',helperText('수신 이메일 검토 및 실제 예약 내역 확인 후 일정 반영을 지원합니다. 외부 API 자동 검증은 아직 연결되지 않았습니다. 고객 발언이나 캘린더만으로 결제를 확정하지 않습니다.')+actionGroup({keepSize:true},btn('판매·예약 채널 안내',"go('channels')"),btn('예약 이메일 설정','openBookingEmailSettings()'),btn('확인 대기 예약',"go('calendar')")))+card('예약 처리 방식',`<div class="booking-settings-form">${checkbox('payment-required','외부 결제 확인 후 확정',{checked:s.payment_required})}${label('예약 모드',select('booking-mode',[['manual','수동 승인 (자동화 이용 시)'],...(has('auto_booking')?[['auto','자동 확정']]:[]),['off','OFF']],s.modes.booking==='auto'&&!has('auto_booking')?'manual':s.modes.booking))}${helperText('고객 예약의 접수·자동 등록·확정은 AI 예약 자동화 이용권이 필요합니다. 직접 일정 관리는 무료입니다. 외부 결제가 필요한 예약은 고객이 결제했다고 말해도 확정되지 않으며 현재는 사업주가 실제 결제 내역을 확인해야 합니다.')}${actionFooter([btn('돌아가기',"go('calendar')"),btn('저장','saveBookingSettings()','primary')])}</div>`);}
+function bookingSettings(){const readOnly=!has('calendar');if(readOnly&&!freeFeaturePreview())return locked('calendar','일정표 권한이 필요합니다.');const s=me.settings;return (readOnly?previewNotice('calendar','예약 설정 체험'):'')+pageTop('예약 설정','AI가 고객 예약을 접수할 수 있는 조건을 설정합니다.')+bookingProductGuide()+card('고객 예약 알림',helperText('업체 공통 발송 조건과 이메일 추가 안내 문구를 설정합니다.')+actionGroup((has('email')||localBookingMessagePreview())?btn('기본 알림 설정','openBookingAlertDefaults()','primary'):btn('이메일 이용권 안내',"go('alerts')"),(has('email')||localBookingMessagePreview())?btn('전체 발송 기록','openBookingAlertHistory()'):''))+card('예약 가능 시간',bookingScheduleFields('',s))+card('예약 불가 일정',helperText('점심시간, 출장, 휴가 등 지정한 시간에는 신규 예약과 일정 변경이 차단됩니다. 기존 확정 예약은 유지됩니다.')+bookingBlockFields('main',s))+card('예약·결제 확인 연결',helperText('수신 이메일 검토 및 실제 예약 내역 확인 후 일정 반영을 지원합니다. 외부 API 자동 검증은 아직 연결되지 않았습니다. 고객 발언이나 캘린더만으로 결제를 확정하지 않습니다.')+actionGroup({keepSize:true},btn('판매·예약 채널 안내',"go('channels')"),btn('예약 이메일 설정','openBookingEmailSettings()'),btn('확인 대기 예약',"go('calendar')")))+card('예약 처리 방식',`<div class="booking-settings-form">${checkbox('payment-required','외부 결제 확인 후 확정',{checked:s.payment_required})}${label('예약 모드',select('booking-mode',[['manual','수동 승인 (자동화 이용 시)'],...(has('auto_booking')?[['auto','자동 확정']]:[]),['off','OFF']],s.modes.booking==='auto'&&!has('auto_booking')?'manual':s.modes.booking))}${helperText('고객 예약의 접수·자동 등록·확정은 AI 예약 자동화 이용권이 필요합니다. 직접 일정 관리는 무료입니다. 외부 결제가 필요한 예약은 고객이 결제했다고 말해도 확정되지 않으며 현재는 사업주가 실제 결제 내역을 확인해야 합니다.')}${actionFooter([btn('돌아가기',"go('calendar')"),btn('저장','saveBookingSettings()','primary')])}</div>`);}
 async function saveBookingSettings(){if(!requirePreviewAccess('calendar'))return;await act(async()=>{await api('/api/settings',{timezone:val('tz'),open:val('open'),close:val('close'),duration:+val('duration'),buffer:+val('buffer'),closed_days:[...document.querySelectorAll('.closed:checked')].map(x=>+x.value),blocked_times:readBookingBlocks('main'),payment_required:checked('payment-required'),modes:{booking:val('booking-mode')}},'PATCH');await refresh();toast('예약 설정 저장');go('calendar')})}
 function formFields(fs,prefix){return fs.map(f=>label(f.label+(f.required?' *':''),f.type==='select'?select(prefix+f.key,(f.options||[]).map(x=>[x,x]),''):f.type==='boolean'?select(prefix+f.key,[['','선택'],['예','예'],['아니오','아니오']],''):input(prefix+f.key,'',f.type==='phone'?'tel':f.type==='number'?'number':f.type==='date'?'date':f.type==='time'?'time':'text'))).join('')}
 function payload(fs,prefix){return Object.fromEntries(fs.map(f=>[f.key,val(prefix+f.key)]))}
@@ -3741,7 +3765,7 @@ async function applyReadyDraft(i){const d=readyDraftList[i],agent=readyDraftAgen
 
 function calendarBookingPath(id=''){return (calendarAgent?'/api/brand-calendar/'+enc(calendarAgent)+'/bookings':'/api/bookings')+(id?'/'+enc(id):'')}
 function switchCalendarBrand(agent){calendarAgent=agent;calendarProfile=null;calendarRange=null;calendarRangeAnchor='';selectedDate=null;render()}
-function brandCalendarSettings(){const s=calendarProfile;if(!s)return;modal('브랜드 예약 설정',`<div class="booking-settings-form">${label('고객 예약 모드',select('bc-booking-mode',[['off','고객 예약 끄기'],['manual','수동 승인'],['auto','자동 확정']],s.booking_mode||'off'))}${helperText('자동 확정은 자동 예약 옵션 및 위험 안내 동의가 필요합니다.')}${bookingScheduleFields('bc',s)}<h3>예약 불가 일정</h3>${helperText('지정한 시간에는 신규 예약 및 변경이 차단됩니다.')}${bookingBlockFields('bc',s)}${checkbox('bc-payment','외부 결제 확인 필요',{checked:s.payment_required})}${has('change_booking')?checkbox('bc-change','고객 변경·취소 요청 허용 (담당자 승인)',{checked:s.allow_customer_change}):''}${actionFooter([btn('저장','saveBrandCalendarSettings()','primary')])}</div>`);}
+function brandCalendarSettings(){const s=calendarProfile;if(!s)return;modal('브랜드 예약 설정',`<div class="booking-settings-form">${label('고객 예약 모드',select('bc-booking-mode',[['off','고객 예약 끄기'],['manual','수동 승인'],['auto','자동 확정']],s.booking_mode||'off'))}${helperText('자동 확정은 자동 예약 옵션 및 위험 안내 동의가 필요합니다.')}${bookingScheduleFields('bc',s)}<h3>예약 불가 일정</h3>${helperText('지정한 시간에는 신규 예약 및 변경이 차단됩니다.')}${bookingBlockFields('bc',s)}${checkbox('bc-payment','외부 결제 확인 필요',{checked:s.payment_required})}${has('change_booking')?checkbox('bc-change','고객 변경·취소 요청 허용 (담당자 승인)',{checked:s.allow_customer_change}):''}${actionFooter([btn('저장','saveBrandCalendarSettings()','primary'),(has('email')||localBookingMessagePreview())?btn('브랜드 알림 설정','openBookingAlertDefaults('+JSON.stringify(calendarAgent)+')'):''])}</div>`);}
 async function saveBrandCalendarSettings(){await act(async()=>{await api('/api/brand-calendar/'+enc(calendarAgent)+'/settings',{booking_mode:val('bc-booking-mode'),timezone:val('bc-tz'),open:val('bc-open'),close:val('bc-close'),duration:Number(val('bc-duration')),buffer:Number(val('bc-buffer')),closed_days:[...document.querySelectorAll('.bc-closed:checked')].map(x=>Number(x.value)),blocked_times:readBookingBlocks('bc'),payment_required:checked('bc-payment'),...($('#bc-change')?{allow_customer_change:checked('bc-change')}:{})});$('.modal')?.remove();render()})}
 let brandCalendarFieldsDraft=[];
 function brandCalendarFields(reset=true){if(!calendarProfile)return;if(reset)brandCalendarFieldsDraft=structuredClone(calendarProfile.fields);modal('브랜드 맞춤 일정 양식',brandCalendarFieldsDraft.map((f,i)=>'<div class="line">'+label('항목 이름',input('bc-field-'+i,f.label))+label('형식',select('bc-type-'+i,['text','phone','number','date','time','select','boolean'].map((x,j)=>[x,['텍스트','전화','숫자','날짜','시간','선택','예/아니오'][j]]),f.type))+label('선택지 (쉼표 구분)',input('bc-options-'+i,(f.options||[]).join(',')))+'<label><input type="checkbox" id="bc-required-'+i+'" '+(f.required?'checked':'')+'> 필수</label>'+btn('삭제','changeBrandCalendarFields('+i+')')+'</div>').join('')+actionGroup({keepSize:true},btn('항목 추가','changeBrandCalendarFields(-1)'),btn('양식 저장','saveBrandCalendarFields()','primary')))}
