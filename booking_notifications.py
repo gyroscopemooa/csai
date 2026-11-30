@@ -122,8 +122,14 @@ def new_contact(c,w,agent,b,email):
     require(one(c,'SELECT count(*) n FROM booking_mail_optin_log WHERE ws=? AND created>?',(ws,cutoff))['n']<100,'이메일 확인 요청 한도에 도달했습니다.',429)
     c.execute('DELETE FROM booking_mail_optin_log WHERE created<?',(now()-30*86400,))
     c.execute('INSERT INTO booking_mail_optin_log VALUES(?,?,?,?,?)',(uid(),ws,i,hashed,now()))
+    if existing:
+        # Superseded consent must not leave an old address queued for delivery.
+        c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE ws=? AND agent=? AND booking=? AND generation=? AND state='queued'",(ws,agent,i,existing['generation']))
     c.execute("INSERT INTO booking_mail_contact VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(ws,agent,booking) DO UPDATE SET email=excluded.email,generation=excluded.generation,verify_token=excluded.verify_token,unsubscribe_token=excluded.unsubscribe_token,expires=excluded.expires,verified=0,active=1,last_status='',last_start='',revision=0,reminded_start='',updated=excluded.updated,checked=0",(ws,agent,i,email,uid(),secrets.token_urlsafe(32),secrets.token_urlsafe(32),now()+86400,0,1,'','',0,'',now(),0))
     queue(c,contact(c,ws,agent,i),b,'verify','verify')
+
+def verification_open(m,t):
+    return bool(m and m['active'] and not m['verified'] and m['expires']>t)
 
 def status(c,ws,agent,i):
     m=contact(c,ws,agent,i)
@@ -242,7 +248,7 @@ def register(app,ident):
             return {'automatic_deletion':False,'review_days':90,
                     'email_contacts':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=?',(ws,)) if email else 0,
                     'email_inactive':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=0',(ws,)) if email else 0,
-                    'email_expired_unverified':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=1 AND verified=0 AND expires<?',(ws,now())) if email else 0,
+                    'email_expired_unverified':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=1 AND verified=0 AND expires<=?',(ws,now())) if email else 0,
                     'email_old_records':count('SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=? AND created<?',(ws,cutoff)) if email else 0,
                     # Old creation timestamps do not prove a job is safe to purge.
                     # Preserve unresolved, recently attempted and unknown states.
@@ -375,9 +381,9 @@ def register(app,ident):
     def verify(token:str):
         with db(True) as c:
             m=one(c,'SELECT * FROM booking_mail_contact WHERE verify_token=? AND active=1',(token,))
-            if not m or m['expires']<now():return result_page('유효기간이 지났거나 해제된 확인 링크입니다.')
+            if not m or m['expires']<=now():return result_page('유효기간이 지났거나 해제된 확인 링크입니다.')
             w=getw(c,m['ws']);b,_=get_booking(c,m['ws'],m['agent'],m['booking'])
-            if not has_right(w) or not b or b['status'] not in ('confirmed','pending','pending_payment'):return result_page('현재 예약 이메일 알림을 이용할 수 없습니다.')
+            if not has_right(w) or not b or b['status'] not in ('confirmed','pending','pending_payment') or datetime.fromisoformat(b['start']).timestamp()<=now():return result_page('현재 예약 이메일 알림을 이용할 수 없습니다.')
             if not m['verified']:
                 c.execute('UPDATE booking_mail_contact SET verified=1 WHERE ws=? AND agent=? AND booking=?',(m['ws'],m['agent'],m['booking']))
                 transition(c,m['ws'],m['booking'],m['agent'])
@@ -404,7 +410,8 @@ def register(app,ident):
             require(has_right(w),'이용권 필요',403)
             m=contact(c,ws,agent,i)
             b,_=get_booking(c,ws,agent,i)
-            require(m and m['active'] and b and b['status'] in ('confirmed','pending','pending_payment'),'활성 예약 이메일 없음',409)
+            require(m and m['active'] and b and b['status'] in ('confirmed','pending','pending_payment') and datetime.fromisoformat(b['start']).timestamp()>now(),'활성 예약 이메일 없음',409)
+            require(m['verified'] or verification_open(m,now()),'이메일 인증 유효기간 만료',409)
             require(one(c,"SELECT id FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? AND kind='verify' AND state='simulated'",(ws,agent,i,m['generation'])),'모의 확인 메일을 먼저 처리하세요.',409)
             c.execute('UPDATE booking_mail_contact SET verified=1 WHERE ws=? AND agent=? AND booking=?',(ws,agent,i))
             transition(c,ws,i,agent)
@@ -425,7 +432,7 @@ def message(c,m,b,s,kind):
 
 def eligible(m,b,job,policy=None):
     if not m or not m['active'] or m['generation']!=job['generation'] or not b:return False
-    if job['kind']=='verify':return not m['verified'] and m['expires']>now() and b['status'] in ('confirmed','pending','pending_payment')
+    if job['kind']=='verify':return verification_open(m,now()) and b['status'] in ('confirmed','pending','pending_payment') and datetime.fromisoformat(b['start']).timestamp()>now()
     if policy is not None and job['kind'] not in policy['events']:return False
     if not m['verified'] or b['status']!=job['status_snapshot'] or b['start']!=job['start_snapshot']:return False
     if job['kind']=='reminder':return b['status']=='confirmed' and 0<datetime.fromisoformat(b['start']).timestamp()-now()<=(policy['hours']*3600 if policy else REMINDER_SECONDS)
