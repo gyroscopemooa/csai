@@ -21,6 +21,8 @@ def init():
         CREATE TABLE IF NOT EXISTS booking_mail_optin_log(id TEXT PRIMARY KEY,ws TEXT NOT NULL,booking TEXT NOT NULL,recipient_hash TEXT NOT NULL,created INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS booking_mail_optin_recent ON booking_mail_optin_log(recipient_hash,created);
         CREATE TABLE IF NOT EXISTS booking_alert_defaults(ws TEXT PRIMARY KEY REFERENCES workspace(id),events TEXT NOT NULL,hours INTEGER NOT NULL,templates TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS booking_alert_brand_defaults(ws TEXT NOT NULL,agent TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,templates TEXT NOT NULL,PRIMARY KEY(ws,agent));
+        CREATE INDEX IF NOT EXISTS booking_mail_history ON booking_mail_outbox(ws,created);
         CREATE TABLE IF NOT EXISTS booking_alert_policy(ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,PRIMARY KEY(ws,agent,booking));
         CREATE INDEX IF NOT EXISTS booking_mail_contact_scan ON booking_mail_contact(active,verified,checked);
         """)
@@ -32,9 +34,16 @@ ALERT_HOURS=(2,3,6,12,24,48,72)
 TEMPLATE_VARIABLES=('업체명','예약번호','예약일시','알림유형')
 DEFAULT_TEMPLATES={kind:'' for kind in ALERT_EVENTS}
 
-def default_policy(c,ws):
-    p=one(c,'SELECT events,hours,templates FROM booking_alert_defaults WHERE ws=?',(ws,))
+def default_policy(c,ws,agent=''):
+    p=one(c,'SELECT events,hours,templates FROM booking_alert_brand_defaults WHERE ws=? AND agent=?',(ws,agent)) if agent else None
+    if not p:p=one(c,'SELECT events,hours,templates FROM booking_alert_defaults WHERE ws=?',(ws,))
     return {'events':json.loads(p['events']),'hours':p['hours'],'templates':json.loads(p['templates'])} if p else {'events':list(ALERT_EVENTS),'hours':24,'templates':dict(DEFAULT_TEMPLATES)}
+
+def default_job_scope(table,agent):
+    # table is a fixed internal identifier, never supplied by the caller.
+    scope=" AND NOT EXISTS (SELECT 1 FROM booking_alert_policy p WHERE p.ws="+table+".ws AND p.agent="+table+".agent AND p.booking="+table+".booking)"
+    if agent:return scope+" AND agent=?",(agent,)
+    return scope+" AND NOT EXISTS (SELECT 1 FROM booking_alert_brand_defaults d WHERE d.ws="+table+".ws AND d.agent="+table+".agent)",()
 
 def render_template(template,values):
     return re.sub(r'\{\{([^{}]+)\}\}',lambda m:values.get(m.group(1),m.group(0)),template)
@@ -51,7 +60,7 @@ def validate_templates(templates):
 
 def alert_policy(c,ws,agent,i):
     p=one(c,'SELECT events,hours FROM booking_alert_policy WHERE ws=? AND agent=? AND booking=?',(ws,agent,i))
-    return {'events':json.loads(p['events']),'hours':p['hours']} if p else {k:v for k,v in default_policy(c,ws).items() if k!='templates'}
+    return {'events':json.loads(p['events']),'hours':p['hours']} if p else {k:v for k,v in default_policy(c,ws,agent).items() if k!='templates'}
 
 def policy_allows(c,m,kind):
     return kind=='verify' or kind in alert_policy(c,m['ws'],m['agent'],m['booking'])['events']
@@ -158,29 +167,43 @@ def register(app,ident):
         from store import sandbox_allowed,public_access
         w=getw(c,ws)
         require(w and ('email' in entitlements(w) or (DEMO and not SHARED_TEST and public_access(w) and sandbox_allowed(c,w))),'예약 알림 이용권 필요',403)
+    def check_brand(c,ws,agent):
+        require(isinstance(agent,str) and len(agent)<=100,'브랜드 오류',422)
+        if agent:
+            from branding import owned_agent
+            owned_agent(c,getw(c,ws),agent)
+            require(not one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(ws,agent)),'보관된 브랜드',403)
     @app.get('/api/booking-alert-defaults')
-    def get_defaults(ws=Depends(ident)):
+    def get_defaults(agent:str='',ws=Depends(ident)):
         with db() as c:
             defaults_access(c,ws)
-            return default_policy(c,ws)
+            check_brand(c,ws,agent)
+            return default_policy(c,ws,agent)
     @app.post('/api/booking-alert-defaults')
     def save_defaults(body:dict,ws=Depends(ident)):
-        events=body.get('events');hours=body.get('hours')
+        agent=body.get('agent','');events=body.get('events');hours=body.get('hours')
         require(isinstance(events,list) and all(isinstance(x,str) and x in ALERT_EVENTS for x in events),'알림 유형 오류',422)
         require(type(hours) is int and hours in ALERT_HOURS,'알림 시간 오류',422)
         templates=validate_templates(body.get('templates'))
         selected=[x for x in ALERT_EVENTS if x in events]
         with db(True) as c:
             defaults_access(c,ws)
-            c.execute('INSERT INTO booking_alert_defaults VALUES(?,?,?,?) ON CONFLICT(ws) DO UPDATE SET events=excluded.events,hours=excluded.hours,templates=excluded.templates',(ws,json.dumps(selected),hours,json.dumps(templates,ensure_ascii=False)))
+            check_brand(c,ws,agent)
+            values=(json.dumps(selected),hours,json.dumps(templates,ensure_ascii=False))
+            if agent:
+                c.execute('INSERT INTO booking_alert_brand_defaults VALUES(?,?,?,?,?) ON CONFLICT(ws,agent) DO UPDATE SET events=excluded.events,hours=excluded.hours,templates=excluded.templates',(ws,agent,*values))
+            else:
+                c.execute('INSERT INTO booking_alert_defaults VALUES(?,?,?,?) ON CONFLICT(ws) DO UPDATE SET events=excluded.events,hours=excluded.hours,templates=excluded.templates',(ws,*values))
             # Existing per-booking overrides are unchanged. Re-evaluate only inherited pending jobs.
             for kind in ALERT_EVENTS:
                 if kind not in selected:
                     for table in ('booking_mail_outbox','booking_message_preview'):
                         if one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name=?",(table,)):
-                            c.execute("UPDATE "+table+" SET state='skipped' WHERE ws=? AND kind=? AND state='queued' AND NOT EXISTS (SELECT 1 FROM booking_alert_policy p WHERE p.ws="+table+".ws AND p.agent="+table+".agent AND p.booking="+table+".booking)",(ws,kind))
-            c.execute("UPDATE booking_mail_outbox SET retry_after=0 WHERE ws=? AND kind='reminder' AND state='queued' AND NOT EXISTS (SELECT 1 FROM booking_alert_policy p WHERE p.ws=booking_mail_outbox.ws AND p.agent=booking_mail_outbox.agent AND p.booking=booking_mail_outbox.booking)",(ws,))
-            return default_policy(c,ws)
+                            scope,params=default_job_scope(table,agent)
+                            c.execute("UPDATE "+table+" SET state='skipped' WHERE ws=? AND kind=? AND state='queued'"+scope,(ws,kind,*params))
+            scope,params=default_job_scope('booking_mail_outbox',agent)
+            c.execute("UPDATE booking_mail_outbox SET retry_after=0 WHERE ws=? AND kind='reminder' AND state='queued'"+scope,(ws,*params))
+            return default_policy(c,ws,agent)
     @app.get('/api/booking-alert-policy/{i}')
     def get_policy(i:str,agent:str='',ws=Depends(ident)):
         with db() as c:
@@ -284,9 +307,12 @@ def message(c,m,b,s,kind):
         return KINDS[kind],'예약 안내 이메일 수신을 요청한 경우 아래 주소에서 이메일 소유권을 확인해 주세요. 요청하지 않았다면 무시하세요.\n'+APP_URL+'/booking-email/verify/'+m['verify_token']
     z=ZoneInfo(s.get('timezone','Asia/Seoul'))
     dt=datetime.fromisoformat(b['start']).astimezone(z).strftime('%Y-%m-%d %H:%M %Z')
-    brand=loads(getw(c,m['ws'])['settings']).get('brand','') if not m['agent'] else '예약 업체'
+    if m['agent']:
+        profile=one(c,'SELECT settings FROM agent_profile WHERE ws=? AND id=?',(m['ws'],m['agent']))
+        brand=loads(profile['settings']).get('brand','예약 업체') if profile else '예약 업체'
+    else:brand=loads(getw(c,m['ws'])['settings']).get('brand','')
     brand=' '.join(str(brand).split())[:100]
-    extra=render_template(default_policy(c,m['ws'])['templates'].get(kind,''),{'업체명':brand,'예약번호':b['id'],'예약일시':dt,'알림유형':KINDS[kind]})
+    extra=render_template(default_policy(c,m['ws'],m['agent'])['templates'].get(kind,''),{'업체명':brand,'예약번호':b['id'],'예약일시':dt,'알림유형':KINDS[kind]})
     return KINDS[kind],brand+'\n예약번호: '+b['id']+'\n예약 일시: '+dt+'\n안내: '+KINDS[kind]+('\n결제 확인 후 확정됩니다.' if b['status']=='pending_payment' else '')+('\n업체 추가 안내: '+extra if extra else '')+'\n취소 안내는 환불 완료를 의미하지 않습니다.\n수신 해제: '+APP_URL+'/booking-email/unsubscribe/'+m['unsubscribe_token']
 
 def eligible(m,b,job,policy=None):
