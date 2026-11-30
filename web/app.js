@@ -399,15 +399,28 @@ function editQuickNav(){
  let ids=quickNavSelection();
  const options=quickNavOptions(),byId=new Map(options.map(item=>[item[0],item]));
  const dialog=document.createElement('dialog'),opener=document.activeElement;
- dialog.className='menu-order-dialog';
+ dialog.className='menu-order-dialog quick-nav-dialog';
  dialog.setAttribute('aria-labelledby','quick-nav-title');
- dialog.innerHTML=`<header class="menu-order-header"><h2 id="quick-nav-title">퀵바 메뉴 변경</h2><p>모바일 하단 메뉴 3~5개를 선택하고 순서를 변경하세요.</p></header><div class="menu-order-body"><ul class="menu-order-list"></ul><label>메뉴 추가<select data-quick-add aria-label="추가할 메뉴"></select></label><button type="button" data-quick-action="add">추가</button></div><footer class="menu-order-footer"><button type="button" data-quick-action="reset">기본 메뉴로 복원</button><span role="status"></span><button type="button" data-quick-action="save" class="primary">저장</button><button type="button" data-quick-action="cancel">취소</button></footer>`;
- const list=dialog.querySelector('.menu-order-list'), selectEl=dialog.querySelector('[data-quick-add]'),status=dialog.querySelector('[role="status"]');
- function repaint(){
-  list.innerHTML=ids.map((id,i)=>{const [,name,icon]=byId.get(id);return `<li class="menu-order-row"><span class="menu-order-item">${uiIcon(icon)}<span>${e(name)}</span></span><div class="menu-order-moves"><button type="button" data-quick-action="up" data-index="${i}" aria-label="${e(name)} 위로" ${i===0?'disabled':''}>↑</button><button type="button" data-quick-action="down" data-index="${i}" aria-label="${e(name)} 아래로" ${i===ids.length-1?'disabled':''}>↓</button><button type="button" data-quick-action="remove" data-index="${i}" aria-label="${e(name)} 제거" ${ids.length<=3?'disabled':''}>−</button></div></li>`;}).join('');
-  selectEl.innerHTML='<option value="">메뉴 선택</option>'+options.filter(([id])=>!ids.includes(id)).map(([id,name])=>`<option value="${e(id)}">${e(name)}</option>`).join('');
-  selectEl.disabled=ids.length>=5;dialog.querySelector('[data-quick-action="add"]').disabled=ids.length>=5;status.textContent=`${ids.length}/5개 · 이 브라우저에 저장`;
+ dialog.innerHTML=`<header class="menu-order-header"><h2 id="quick-nav-title">퀵바 메뉴 변경</h2><p>하단 메뉴 3~5개를 선택하세요. 5개가 찼으면 기존 메뉴를 바로 교체할 수 있습니다.</p></header><div class="menu-order-body"><ul class="menu-order-list"></ul><div class="quick-nav-add"><label>추가할 메뉴<select data-quick-add aria-label="추가할 메뉴"></select></label><label data-quick-replace-label hidden>교체할 기존 메뉴<select data-quick-replace aria-label="교체할 기존 메뉴"></select></label><button type="button" data-quick-action="add" class="ui-button secondary">추가</button></div></div><footer class="menu-order-footer"><span role="status" aria-live="polite"></span><button type="button" data-quick-action="reset" class="ui-button tertiary">기본 메뉴로 복원</button><button type="button" data-quick-action="cancel" class="ui-button secondary">취소</button><button type="button" data-quick-action="save" class="ui-button primary">저장</button></footer>`;
+ const list=dialog.querySelector('.menu-order-list'),selectEl=dialog.querySelector('[data-quick-add]'),replaceEl=dialog.querySelector('[data-quick-replace]'),replaceLabel=dialog.querySelector('[data-quick-replace-label]'),add=dialog.querySelector('[data-quick-action="add"]'),status=dialog.querySelector('[role="status"]');
+ function updateAdd(){
+  const full=ids.length>=5;
+  const valid=byId.has(selectEl.value)&&!ids.includes(selectEl.value);
+  add.disabled=!valid||(full&&!ids.includes(replaceEl.value));
  }
+ function repaint(){
+  const full=ids.length>=5;
+  list.innerHTML=ids.map((id,i)=>{const [,name,icon]=byId.get(id);return `<li class="menu-order-row"><span class="menu-order-item">${uiIcon(icon)}<span>${e(name)}</span></span><div class="menu-order-moves"><button type="button" data-quick-action="up" data-index="${i}" aria-label="${e(name)} 위로" ${i===0?'disabled':''}>${uiIcon('chevron-down')}</button><button type="button" data-quick-action="down" data-index="${i}" aria-label="${e(name)} 아래로" ${i===ids.length-1?'disabled':''}>${uiIcon('chevron-down')}</button><button type="button" data-quick-action="remove" data-index="${i}" aria-label="${e(name)} 제거" ${ids.length<=3?'disabled':''}>−</button></div></li>`;}).join('');
+  const remaining=options.filter(([id])=>!ids.includes(id));
+  selectEl.innerHTML='<option value="">메뉴 선택</option>'+remaining.map(([id,name])=>`<option value="${e(id)}">${e(name)}</option>`).join('');
+  selectEl.disabled=!remaining.length;
+  replaceEl.innerHTML='<option value="">교체할 메뉴 선택</option>'+ids.map(id=>`<option value="${e(id)}">${e(byId.get(id)[1])}</option>`).join('');
+  replaceLabel.hidden=!full;replaceEl.disabled=!full;
+  add.textContent=full?'메뉴 교체':'메뉴 추가';
+  status.textContent=`${ids.length}/5개 · 이 브라우저에 저장`;
+  updateAdd();
+ }
+ selectEl.addEventListener('change',updateAdd);replaceEl.addEventListener('change',updateAdd);
  dialog.addEventListener('close',()=>{dialog.remove();opener?.focus();},{once:true});
  dialog.addEventListener('click',ev=>{
   if(ev.target===dialog){dialog.close();return;}
@@ -416,7 +429,10 @@ function editQuickNav(){
   if(action==='cancel'){dialog.close();return;}
   if(action==='save'){try{localStorage.setItem(quickNavKey(),JSON.stringify(ids));}catch{status.textContent='저장할 수 없습니다';return;}const nav=document.querySelector('.mobile-quick-nav');if(nav)nav.outerHTML=mobileQuickNav();dialog.close();return;}
   if(action==='reset')ids=quickNavDefaults();
-  if(action==='add'&&ids.length<5&&byId.has(selectEl.value)&&!ids.includes(selectEl.value))ids.push(selectEl.value);
+  if(action==='add'&&byId.has(selectEl.value)&&!ids.includes(selectEl.value)){
+   if(ids.length<5)ids.push(selectEl.value);
+   else{const index=ids.indexOf(replaceEl.value);if(index<0)return;ids[index]=selectEl.value;}
+  }
   if(action==='remove'&&ids.length>3&&i>=0&&i<ids.length)ids.splice(i,1);
   if(action==='up'&&i>0&&i<ids.length)[ids[i],ids[i-1]]=[ids[i-1],ids[i]];
   if(action==='down'&&i>=0&&i<ids.length-1)[ids[i],ids[i+1]]=[ids[i+1],ids[i]];
