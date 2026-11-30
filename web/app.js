@@ -1759,7 +1759,7 @@ async function jumpSampleBooking(start){calendarRange=null;calendarRangeMode=fal
 function openSampleThread(id){threadId=id;inboxKind='customer';inboxQuery='';go('inbox')}
 function openBookingConversation(id){if(!id)return;threadId=id;inboxAgent='all';inboxUnread=false;inboxSource='all';go('consultation-center');}
 async function jumpLinkedBooking(start,agent){if(inboxReplyDraftActive()&&!confirm('작성 중인 내용을 닫고 일정표로 이동할까요?'))return;await leaveTemporary();threadId=null;calendarAgent=agent||'';calendarRange=null;calendarRangeMode=false;calendarRangeAnchor='';calendarMonth=new Date(start);selectedDate=new Date(start).toLocaleDateString('sv-SE',{timeZone:me.settings.timezone||'Asia/Seoul'});calFilter='all';if(inboxDesk()){sessionStorage.setItem('csai-calendar-jump',JSON.stringify({start,agent}));location.href='/#calendar';return;}go('calendar');}
-function bookingCard(b){return `<div class="line${sampleRecord(b)?' sample-record':''}"><div class="row between"><strong class="blue">${e(localDate(b.start))} ${e(localTime(b.start))}–${e(localTime(b.end))}</strong><span class="status">${e(states[b.status])}</span></div>${b.fields.map(f=>b.payload[f.key]?`<div class="row between"><small>${e(f.label)}</small><span>${e(sampleTitle(b.payload[f.key],sampleRecord(b)&&f.key==='name'))}</span></div>`:'').join('')}<p class="muted">담당자: ${e(resources().find(r=>r.id===b.resource)?.name||b.resource)}</p><p class="muted">결제 확인: ${b.paid?'완료':'미확인 / 불필요 여부는 업체 정책 확인'}</p>${b.consultation_thread&&!b.sample?btn('관련 상담 열기',`openBookingConversation('${e(b.consultation_thread)}')`):''}${b.preview?'<div class="row">'+(['pending','pending_payment'].includes(b.status)?btn('확정 체험',`previewBookingAction('${b.id}','confirmed')`,'primary'):'')+(['confirmed','pending','pending_payment'].includes(b.status)?btn('취소 체험',`previewBookingAction('${b.id}','cancelled')`):'')+(b.status==='confirmed'?btn('완료 체험',`previewBookingAction('${b.id}','completed')`):'')+'</div>':b.sample?'<p class="muted">고객 확인 후 일정표에 등록된 화면 예시입니다. 실제 일정과 분리되어 있습니다.</p>':`<div class="row">${['pending','pending_payment'].includes(b.status)?btn('확인 및 확정',`approveBooking('${b.id}',${b.status==='pending_payment'})`,'primary'):''}${['confirmed','pending','pending_payment'].includes(b.status)?btn('취소',`bookingAction('${b.id}','cancel')`):''}${b.status==='confirmed'?btn('완료',`bookingAction('${b.id}','complete')`):''}${b.status==='confirmed'?btn('일정 변경',`changeBooking('${b.id}')`):''}${has('email')&&['pending','pending_payment','confirmed','cancelled','completed'].includes(b.status)?btn('고객 이메일 알림',"openCustomerBookingMail("+JSON.stringify(b.id)+","+JSON.stringify(b.agent||'')+")"):''}${!b.agent&&has('google_calendar')&&['confirmed','cancelled','completed'].includes(b.status)?btn('구글 일정 동기화',`syncCalendar('${b.id}')`):''}</div>`}</div>`}
+function bookingCard(b){return `<div class="line${sampleRecord(b)?' sample-record':''}"><div class="row between"><strong class="blue">${e(localDate(b.start))} ${e(localTime(b.start))}–${e(localTime(b.end))}</strong><span class="status">${e(states[b.status])}</span></div>${b.fields.map(f=>b.payload[f.key]?`<div class="row between"><small>${e(f.label)}</small><span>${e(sampleTitle(b.payload[f.key],sampleRecord(b)&&f.key==='name'))}</span></div>`:'').join('')}<p class="muted">담당자: ${e(resources().find(r=>r.id===b.resource)?.name||b.resource)}</p><p class="muted">결제 확인: ${b.paid?'완료':'미확인 / 불필요 여부는 업체 정책 확인'}</p>${b.consultation_thread&&!b.sample?btn('관련 상담 열기',`openBookingConversation('${e(b.consultation_thread)}')`):''}${b.preview?'<div class="row">'+(['pending','pending_payment'].includes(b.status)?btn('확정 체험',`previewBookingAction('${b.id}','confirmed')`,'primary'):'')+(['confirmed','pending','pending_payment'].includes(b.status)?btn('취소 체험',`previewBookingAction('${b.id}','cancelled')`):'')+(b.status==='confirmed'?btn('완료 체험',`previewBookingAction('${b.id}','completed')`):'')+'</div>':b.sample?'<p class="muted">고객 확인 후 일정표에 등록된 화면 예시입니다. 실제 일정과 분리되어 있습니다.</p>':`<div class="row">${['pending','pending_payment'].includes(b.status)?btn('확인 및 확정',`approveBooking('${b.id}',${b.status==='pending_payment'})`,'primary'):''}${['confirmed','pending','pending_payment'].includes(b.status)?btn('취소',`bookingAction('${b.id}','cancel')`):''}${b.status==='confirmed'?btn('완료',`bookingAction('${b.id}','complete')`):''}${b.status==='confirmed'?btn('일정 변경',`changeBooking('${b.id}')`):''}${(has('email')||localBookingMessagePreview())&&['pending','pending_payment','confirmed','cancelled','completed'].includes(b.status)?btn('고객 예약 알림',"openCustomerBookingAlerts("+JSON.stringify(b.id)+","+JSON.stringify(b.agent||'')+")"):''}${!b.agent&&has('google_calendar')&&['confirmed','cancelled','completed'].includes(b.status)?btn('구글 일정 동기화',`syncCalendar('${b.id}')`):''}</div>`}</div>`}
 const bookingMailKinds={verify:'주소 확인',received:'예약 접수',confirmed:'예약 확정',changed:'일정 변경',cancelled:'예약 취소',reminder:'방문 전 알림'};
 const bookingMailStates={queued:'발송 대기',sending:'처리 중',accepted:'발송 요청 접수',failed:'발송 실패',uncertain:'결과 확인 필요',skipped:'발송 제외',simulated:'모의 발송'};
 async function openCustomerBookingMail(id,agent=''){
@@ -1767,7 +1767,7 @@ async function openCustomerBookingMail(id,agent=''){
   const path='/api/booking-notifications/'+enc(id),r=await api(path+'?agent='+enc(agent));
   const rows=(r.deliveries||[]).map(x=>'<div class="line"><strong>'+e(bookingMailKinds[x.kind]||x.kind)+'</strong><small>'+e(bookingMailStates[x.state]||x.state)+'</small><p>'+e(new Date(x.created*1000).toLocaleString('ko-KR'))+'</p></div>').join('');
   const args=JSON.stringify(id)+','+JSON.stringify(agent);
-  modal('고객 이메일 알림',helperText('고객이 이메일 수신에 동의한 경우에만 등록하세요. 주소 확인 링크를 고객이 승인하면 예약 접수·확정·변경·취소 및 방문 24시간 전 안내를 자동으로 발송합니다.')+
+  modal('고객 이메일 알림',actionGroup(btn('알림 방식 선택','openCustomerBookingAlerts('+args+')'))+helperText('고객이 이메일 수신에 동의한 경우에만 등록하세요. 주소 확인 링크를 고객이 승인하면 예약 접수·확정·변경·취소 및 방문 24시간 전 안내를 자동으로 발송합니다.')+
     helperText('주소 확인 메일까지 사업주·고객 이메일 공통 월 1,000건 한도에서 차감합니다. SMS와 알림톡은 별도입니다.')+
     (r.active?'<p><strong>'+e(r.email)+'</strong> · '+e(r.verified?'주소 확인 완료':'주소 확인 대기')+'</p>':'')+
     (r.enabled?label('고객 이메일',input('customer-booking-mail','','email'))+checkbox('customer-booking-mail-consent','고객이 예약 안내 이메일 수신을 요청하거나 동의했습니다.')+btn('주소 확인 요청','saveCustomerBookingMail('+args+')','primary'):helperText('실제 발송 서버 설정이 필요합니다.'))+
@@ -1787,6 +1787,59 @@ async function simulateCustomerBookingMail(id,agent){
 }
 async function simulateCustomerMailVerify(id,agent){
  await act(async()=>{await api('/api/booking-notifications-demo/'+enc(id)+'/verify',{agent});$('.modal')?.remove();toast('모의 주소 확인 · 실제 인증 아님');await openCustomerBookingMail(id,agent);});
+}
+
+
+function localBookingMessagePreview(){return Boolean(cfg.demo&&!cfg.shared_test&&me?.sandbox_allowed);}
+function bookingAlertPrice(channel){
+ const packages=(cfg.catalog.messages||[]).filter(x=>x.name===channel);
+ return packages.map(x=>x.quantity.toLocaleString()+'건 '+money(x.price)).join(' · ');
+}
+async function openCustomerBookingAlerts(id,agent=''){
+ const args=JSON.stringify(id)+','+JSON.stringify(agent);
+ modal('고객 예약 알림',stack(
+  helperText('예약 접수·확정·변경·취소 및 방문 24시간 전 안내를 예약별로 설정합니다. 채널마다 고객 수신 동의와 연락처 확인이 필요합니다.')+
+  section('booking-alert-email','이메일',helperText('월 4,900원 · 월 1,000건 포함 · 추가 '+bookingAlertPrice('이메일')+'. 주소 확인 메일과 사업주 알림도 같은 한도를 사용합니다.')+actionGroup(has('email')?btn('이메일 설정','openCustomerBookingMail('+args+')','primary'):btn('이메일 이용권 안내',"$('.modal')?.remove();go('alerts')")))+
+  ['SMS','알림톡'].map((channel,i)=>section('booking-alert-channel-'+i,channel,helperText(bookingAlertPrice(channel)+' · 별도 건별 충전')+helperText(localBookingMessagePreview()?'로컬 모의 발송 · 실제 발송 및 차감 없음':'고객용 실제 발송 연동 준비 중')+(localBookingMessagePreview()?actionGroup(btn(channel+' 설정','openCustomerBookingMessage('+args+','+JSON.stringify(channel)+')')):''))).join('')+
+  actionGroup(btn('충전 요금 확인','openMessageRecharge()')),{gap:'sections'}));
+}
+async function openCustomerBookingMessage(id,agent,channel){
+ if(!localBookingMessagePreview()||!['SMS','알림톡'].includes(channel))return;
+ await act(async()=>{
+  const r=await api('/api/booking-message-preview/'+enc(id)+'?agent='+enc(agent)),v=r.channels[channel];
+  const args=JSON.stringify(id)+','+JSON.stringify(agent)+','+JSON.stringify(channel);
+  const back=JSON.stringify(id)+','+JSON.stringify(agent);
+  const history=(v.deliveries||[]).map(x=>'<div class="line"><strong>'+e(bookingMailKinds[x.kind]||x.kind)+'</strong><small>'+e(bookingMailStates[x.state]||x.state)+'</small><p>'+e(new Date(x.created*1000).toLocaleString('ko-KR'))+'</p></div>').join('');
+  modal('고객 예약 '+channel,stack(
+   actionGroup(btn('알림 방식 선택','openCustomerBookingAlerts('+back+')'))+
+   helperText('로컬 모의 검수 전용입니다. 실제 번호 인증·발송·비용 차감은 하지 않습니다. 실제 고객 번호 대신 테스트 번호를 입력하세요.')+
+   helperText(bookingAlertPrice(channel)+' · 보유 '+v.balance.toLocaleString()+'건')+
+   (v.active?'<p><strong>'+e(v.phone)+'</strong> · '+e(v.verified?'모의 번호 확인 완료':'번호 확인 대기')+'</p>':'')+
+   label('테스트 휴대전화번호',input('booking-message-phone','','tel','01000000000'))+
+   checkbox('booking-message-consent','예약 안내 수신 동의 상황을 모의 검수합니다.')+
+   actionGroup(btn('번호 등록','bookingMessageAction('+args+',"save")','primary'),v.active&&!v.verified?btn('모의 번호 확인','bookingMessageAction('+args+',"verify")'):'',v.active?btn('수신 해제','bookingMessageAction('+args+',"disable")'):'')+
+   actionGroup(btn('모의 발송 처리','bookingMessageAction('+args+',"dispatch")'))+
+   '<h3>발송 기록</h3>'+(history||emptyState('발송 기록이 없습니다.'))));
+ });
+}
+async function bookingMessageAction(id,agent,channel,operation){
+ if(!localBookingMessagePreview())return;
+ await act(async()=>{
+  const path='/api/booking-message-preview/'+enc(id);
+  if(operation==='save'){
+   if(!checked('booking-message-consent'))throw Error('수신 동의 상황을 확인하세요.');
+   await api(path,{agent,channel,phone:val('booking-message-phone').trim(),consent:true});
+   toast('테스트 번호 등록');
+  }else if(operation==='verify'){
+   await api(path+'/verify',{agent,channel});toast('모의 번호 확인 · 실제 인증 아님');
+  }else if(operation==='disable'){
+   if(!confirm('이 예약의 '+channel+' 수신을 해제할까요?'))return;
+   await api(path+'?agent='+enc(agent)+'&channel='+enc(channel),undefined,'DELETE');toast('수신 해제');
+  }else if(operation==='dispatch'){
+   const r=await api('/api/booking-message-preview-dispatch',{});toast('전체 예약 모의 처리 '+r.processed+'건 · 실제 발송 없음');
+  }else return;
+  await openCustomerBookingMessage(id,agent,channel);
+ });
 }
 
 async function bookingAction(id,action){if(!requirePreviewAccess('calendar'))return;if(action==='cancel'&&!confirm('일정을 취소하시겠습니까?'))return;await act(async()=>{await api(calendarBookingPath(id),{action});render()})}
@@ -3333,7 +3386,7 @@ alerts=async function(){
   {gap:'compact'});
  const rechargeNotice=`<section class="card app-card paid-preview-notice" aria-label="메시지 충전"><div class="paid-preview-copy"><strong>알림톡·SMS</strong><span class="paid-preview-price">연동 준비 중 · 건별 충전</span></div>${actionGroup({keepSize:true},btn('충전하기','openMessageRecharge()','primary'))}</section>`;
  return stack(html+rechargeNotice+card('알림톡·SMS 업무 알림',stack(
-  stack(helperText('현재는 모의 발송 및 설정 검수용입니다. 실제 SMS·알림톡은 발송 업체 계약, 인증 및 실계정 검증 후 이용할 수 있습니다. 고객 대상 예약 알림은 추가 개발 대상입니다.')+
+  stack(helperText('현재는 모의 발송 및 설정 검수용입니다. 실제 SMS·알림톡은 발송 업체 계약, 인증 및 실계정 검증 후 이용할 수 있습니다. 고객 예약 SMS·알림톡은 일정표의 고객 예약 알림에서 로컬 모의 검수를 지원합니다. 실제 발송 및 차감은 아직 연결되지 않았습니다.')+
    `<p>SMS ${r.balance.SMS}건 · 알림톡 ${r.balance['알림톡']}건</p>`,{gap:'compact'})+
   `<div class="alert-fields">${settings}</div>`+actions+
   table(['유형','발송 상태','일시'],r.deliveries.map(x=>[x.kind,x.status,new Date(x.created*1000).toLocaleString()]))
