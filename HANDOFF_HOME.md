@@ -1,9 +1,11 @@
-# CS AI 최종 인계 — 2026-11-26
+# CS AI 인계 — 공통 개발 브랜치 기준
+
+> 2026-12-01 갱신: [RELEASE_READINESS.md](RELEASE_READINESS.md)와 [AGENTS.md](AGENTS.md)를 우선 적용합니다. 아래 과거 검증 결과는 최신 커밋의 통과 기록이 아닙니다. main 병합·운영 배포는 별도 승인 전 금지합니다.
 
 ## 1. 반드시 이 버전에서 이어서 작업
 
 - 저장소: https://github.com/gyroscopemooa/csai
-- 개발 브랜치: feat/pricing-increase-1127
+- 개발 브랜치: fix/mobile-menu-overlap-1130
 - 기존 main: 3e7a11f736a2dfedc28489ba162b0cc12a216558 (기존 디자인 및 로그인 보존)
 - PR: https://github.com/gyroscopemooa/csai/pull/1 (draft, 미병합)
 - 인계 최신 작업: 현재 브랜치 HEAD 확인 (이 문서의 과거 커밋 수 및 PR은 참고만)
@@ -15,7 +17,7 @@
 
 ## 2. PC GUI에 붙여 넣을 명령문
 
-> CS AI 저장소 gyroscopemooa/csai의 feat/pricing-increase-1127 브랜치에 모바일에서 개발한 최신 코드가 저장돼 있다. 처음부터 재개발하지 말고 현재 로컬 작업 및 미커밋 변경을 먼저 확인하여 보존하고, 최신 브랜치를 받아 기존 UI/기능을 유지한 채 이어서 개발해라. HANDOFF_HOME.md, FEATURE_CHECKLIST.md, DEPLOY_DEV.md, .env.example부터 읽어라.
+> CS AI 저장소 gyroscopemooa/csai의 fix/mobile-menu-overlap-1130 브랜치에 모바일에서 개발한 최신 코드가 저장돼 있다. 처음부터 재개발하지 말고 현재 로컬 작업 및 미커밋 변경을 먼저 확인하여 보존하고, 최신 브랜치를 받아 기존 UI/기능을 유지한 채 이어서 개발해라. HANDOFF_HOME.md, FEATURE_CHECKLIST.md, DEPLOY_DEV.md, .env.example부터 읽어라.
 >
 > 기존 main을 강제 reset하거나 덮어쓰지 말고 별도 개발 브랜치에서 수정해라. 상단 랜딩, 로그인, 사이드바 및 기존 style.css를 유지하고, 새 하단 01~04 장점 카드가 제대로 보이는지 확인해라. 웹앱에 반짝이·이모지·AI 장식 아이콘은 넣지 마라. 로컬은 3000 포트로 열고 GUI 브라우저로 PC/모바일을 확인해라.
 >
@@ -32,11 +34,11 @@
 미커밋 작업은 별도로 보존한다. 기존 브랜치를 변경할 때 충돌 위험이 있으면 새 worktree를 사용한다.
 ```sh
 git fetch origin
-git switch feat/pricing-increase-1127
-git pull --ff-only origin feat/pricing-increase-1127
+git switch fix/mobile-menu-overlap-1130
+git merge --ff-only origin/fix/mobile-menu-overlap-1130
 git log -1 --oneline
 ```
-로컬에 브랜치가 없으면 git switch --track origin/feat/pricing-increase-1127.
+로컬에 브랜치가 없으면 git switch --track origin/fix/mobile-menu-overlap-1130.
 강제 reset, force push, 기존 작업 삭제 금지.
 
 ### B. 로컬 실행 및 테스트
