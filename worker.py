@@ -39,7 +39,7 @@ def loop(stop=None):
     logging.info('Worker started. demo=%s auto_email=%s channels=%s',DEMO,os.getenv('ENABLE_AUTO_EMAIL')=='1',channel_live.enabled())
     while stop is None or not stop.is_set():
         try:tick_once()
-        except Exception:logging.exception('Worker iteration failed')
+        except Exception as exc:logging.error('Worker iteration failed: %s',type(exc).__name__)
         if stop is None:time.sleep(5)
         else:stop.wait(5)
 
