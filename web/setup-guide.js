@@ -56,7 +56,7 @@ const CSAISetup=(()=>{
   if(state?.slug===me.slug)return;
   serial++;verified=null;pendingKey='';failedKey='';
   state={slug:me.slug,receipt:false,guide:false,dismissed:new Set(),seen:new Set(),messages:[]};
-  selectedPlan=me.plan==='free'?'lite':me.plan;selectedAdd=new Set(me.addons||[]);selectedBrandCount=me.brand_quantity||1;
+  selectedPlan=me.plan==='free'||me.demo_view==='developer'?'lite':me.plan;selectedAdd=new Set(me.demo_view==='developer'?[]:me.addons||[]);selectedBrandCount=me.demo_view==='developer'?1:me.brand_quantity||1;
   try{const d=JSON.parse(sessionStorage.getItem(storageKey())||'null');if(d){if(cfg.catalog.plans.some(p=>p.id===d.plan&&p.price>0))selectedPlan=d.plan;if(Array.isArray(d.ids))selectedAdd=new Set(d.ids.filter(k=>Object.hasOwn(all(),k)));if(Number.isInteger(d.brandCount)&&d.brandCount>=1&&d.brandCount<=1000)selectedBrandCount=d.brandCount;state.receipt=!!d.receipt;state.guide=!state.receipt&&!!d.guide;state.dismissed=new Set(d.dismissed||[]);state.seen=new Set(d.seen||[]);state.messages=Array.isArray(d.messages)?d.messages.filter(m=>['user','guide'].includes(m.role)&&typeof m.text==='string').slice(-20):[];}}catch{}
  }
  function current(){return normalize(cfg.catalog,[...selectedAdd]);}
