@@ -1795,18 +1795,32 @@ function bookingAlertPrice(channel){
  const packages=(cfg.catalog.messages||[]).filter(x=>x.name===channel);
  return packages.map(x=>x.quantity.toLocaleString()+'건 '+money(x.price)).join(' · ');
 }
+const bookingAlertEventKeys=['received','confirmed','changed','cancelled','reminder'];
+async function saveBookingAlertPolicy(id,agent){
+ await act(async()=>{
+  await api('/api/booking-alert-policy/'+enc(id),{agent,events:bookingAlertEventKeys.filter(key=>checked('booking-policy-'+key)),hours:Number(val('booking-policy-hours'))});
+  toast('자동 알림 조건 저장');await openCustomerBookingAlerts(id,agent);
+ });
+}
+function previewBookingAlertText(id,agent){
+ const args=JSON.stringify(id)+','+JSON.stringify(agent);
+ const text={received:'예약이 접수되었습니다. 확정 여부는 업체의 안내를 확인해 주세요.',confirmed:'예약이 확정되었습니다.',changed:'예약 일정이 변경되었습니다.',cancelled:'예약이 취소되었습니다. 환불 완료를 의미하지 않습니다.',reminder:'방문 예정 일시를 확인해 주세요.'};
+ modal('예약 알림 문구 예시',stack(helperText('상태별 의미를 확인하는 예시입니다. 실제 이메일에는 예약번호·일시·수신 해제 안내가 포함됩니다. 문자·알림톡은 실제 발송 전 승인된 문구가 필요합니다.')+bookingAlertEventKeys.map(key=>section('booking-text-'+key,bookingMailKinds[key],'<p>'+e(text[key])+'</p>')).join('')+actionGroup(btn('돌아가기','openCustomerBookingAlerts('+args+')'))));
+}
 async function openCustomerBookingAlerts(id,agent=''){
  const args=JSON.stringify(id)+','+JSON.stringify(agent);
  await act(async()=>{
  const suffix=enc(id)+'?agent='+enc(agent);
- const [email,preview]=await Promise.all([
+ const [email,preview,policy]=await Promise.all([
   has('email')?api('/api/booking-notifications/'+suffix):null,
-  localBookingMessagePreview()?api('/api/booking-message-preview/'+suffix):null
+  localBookingMessagePreview()?api('/api/booking-message-preview/'+suffix):null,
+  api('/api/booking-alert-policy/'+suffix)
  ]);
  const logs=[...(email?.deliveries||[]).map(x=>({...x,channel:'이메일'})),...Object.entries(preview?.channels||{}).flatMap(([channel,v])=>(v.deliveries||[]).map(x=>({...x,channel})))].sort((a,b)=>b.created-a.created).slice(0,30);
  const history=logs.map(x=>'<div class="line"><strong>'+e(x.channel+' · '+(bookingMailKinds[x.kind]||x.kind))+'</strong><small>'+e(bookingMailStates[x.state]||x.state)+'</small><p>'+e(new Date(x.created*1000).toLocaleString('ko-KR'))+'</p></div>').join('');
  modal('고객 예약 알림',stack(
-  helperText('예약 접수·확정·변경·취소 및 방문 24시간 전 안내를 예약별로 설정합니다. 채널마다 고객 수신 동의와 연락처 확인이 필요합니다.')+
+  helperText('예약별 공통 발송 조건을 설정합니다. 채널마다 고객 수신 동의와 연락처 확인이 필요합니다.')+
+  section('booking-alert-policy','자동 알림 조건',stack(bookingAlertEventKeys.map(key=>checkbox('booking-policy-'+key,bookingMailKinds[key],{checked:policy.events.includes(key)})).join('')+label('방문 전 알림 시간',select('booking-policy-hours',[2,3,6,12,24,48,72].map(h=>[String(h),h+'시간 전']),String(policy.hours)))+helperText('끄면 미발송 알림을 제외합니다. 지난 알림은 다시 발송하지 않습니다. 주소 확인 메일은 별도입니다.')+actionGroup(btn('조건 저장','saveBookingAlertPolicy('+args+')','primary'),btn('문구 미리보기','previewBookingAlertText('+args+')'))))+
   section('booking-alert-email','이메일',helperText('월 4,900원 · 월 1,000건 포함 · 추가 '+bookingAlertPrice('이메일')+'. 주소 확인 메일과 사업주 알림도 같은 한도를 사용합니다.')+actionGroup(has('email')?btn('이메일 설정','openCustomerBookingMail('+args+')','primary'):btn('이메일 이용권 안내',"$('.modal')?.remove();go('alerts')")))+
   ['SMS','알림톡'].map((channel,i)=>section('booking-alert-channel-'+i,channel,helperText(bookingAlertPrice(channel)+' · 별도 건별 충전')+helperText(localBookingMessagePreview()?'로컬 모의 발송 · 실제 발송 및 차감 없음':'고객용 실제 발송 연동 준비 중')+(localBookingMessagePreview()?actionGroup(btn(channel+' 설정','openCustomerBookingMessage('+args+','+JSON.stringify(channel)+')')):''))).join('')+
   actionGroup(btn('충전 요금 확인','openMessageRecharge()'))+section('booking-alert-history','통합 발송 기록',helperText('최근 등록된 연락처의 이메일과 문자·알림톡 발송 기록입니다. 모의 발송은 실제 전송이 아닙니다.')+(history||emptyState('발송 기록이 없습니다.'))),{gap:'sections'}));
