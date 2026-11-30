@@ -173,6 +173,33 @@ def register(app,ident):
             from branding import owned_agent
             owned_agent(c,getw(c,ws),agent)
             require(not one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(ws,agent)),'보관된 브랜드',403)
+    @app.get('/api/booking-alert-history')
+    def alert_history(days:int=30,agent:str='all',state:str='all',ws=Depends(ident)):
+        require(days in (7,30,90),'조회 기간 오류',422)
+        require(state in ('all','attention','queued','accepted','simulated','skipped'),'조회 상태 오류',422)
+        with db() as c:
+            defaults_access(c,ws)
+            if agent!='all':check_brand(c,ws,agent)
+            w=getw(c,ws)
+            can_preview=DEMO and not SHARED_TEST
+            cutoff=now()-days*86400
+            parts=[]
+            args=[]
+            if 'email' in entitlements(w):
+                parts.append("SELECT agent,booking,'이메일' AS channel,kind,state,created FROM booking_mail_outbox WHERE ws=? AND created>=?")
+                args.extend((ws,cutoff))
+            if can_preview and one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name='booking_message_preview'"):
+                parts.append("SELECT agent,booking,channel,kind,state,created FROM booking_message_preview WHERE ws=? AND created>=?")
+                args.extend((ws,cutoff))
+            if not parts:return {'counts':[],'records':[],'days':days}
+            # Historical entries stay workspace-scoped; never expose contacts, tokens or message bodies.
+            base=" FROM ("+" UNION ALL ".join(parts)+") history WHERE 1=1"
+            if agent!='all':base+=" AND agent=?";args.append(agent)
+            counts=rows(c,"SELECT channel,state,count(*) AS total"+base+" GROUP BY channel,state",tuple(args))
+            if state=='attention':base+=" AND state IN ('failed','rejected','uncertain')"
+            elif state!='all':base+=" AND state=?";args.append(state)
+            records=rows(c,"SELECT agent,booking,channel,kind,state,created"+base+" ORDER BY created DESC LIMIT 100",tuple(args))
+            return {'counts':counts,'records':records,'days':days}
     @app.get('/api/booking-alert-defaults')
     def get_defaults(agent:str='',ws=Depends(ident)):
         with db() as c:
