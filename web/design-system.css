@@ -1671,7 +1671,8 @@ button.inbox-entry:focus-visible { outline:2px solid var(--ds-accent, #3182f6); 
 .center-entry-title time{flex:none}
 .center-entry-meta,.center-entry .inbox-excerpt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;max-width:100%}
 .center-entry .inbox-excerpt{font-size:13px;color:#4e5e70;font-weight:400}
-.center-unread{font-size:10px;font-weight:700;border-radius:20px;padding:3px 7px;background:#2468bd;color:white;flex:none}
+.center-unread{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:23px;height:23px;padding:0 6px;border-radius:999px;background:var(--ds-inbox-unread,#d92d3d);color:#fff;font-size:12px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;flex:none;align-self:center}
+button.inbox-entry.line .center-unread{justify-self:start;align-self:start}
 .center-chat-pane.inbox-detail-card{gap:0;overflow:hidden;border-radius:0}
 .center-chat-head{justify-content:flex-start}
 .center-identity{flex:1;min-width:0;display:grid;gap:4px}
