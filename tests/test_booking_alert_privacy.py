@@ -67,3 +67,42 @@ def test_retention_review_protects_unresolved_and_recent_attempts():
     assert other.get('/api/booking-alert-retention').json()['email_old_terminal_review']==1
     with db() as conn:
         assert one(conn,'SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=?',(ws,))['n']==11
+
+
+def test_expired_booking_email_cannot_be_verified(monkeypatch):
+    from store import now
+    c=setup_booking(auto=False)
+    post(c,'/api/demo/billing',{'plan':'lite','addons':['auto_booking','email']})
+    u,t=public(c);b=draft(u,t);assert confirm(u,t,b).status_code==200
+    post(u,'/api/customer/bookings/'+b['id']+'/email',{'token':t,'confirmation':b['token'],'email':'expired-privacy@example.com','consent':True})
+    with db(True) as conn:
+        ws=one(conn,'SELECT ws FROM session WHERE token=?',(c.cookies.get('csai_session'),))['ws']
+        m=bn.contact(conn,ws,'',b['id'])
+        conn.execute('UPDATE booking_mail_contact SET expires=? WHERE ws=? AND agent=? AND booking=?',(now(),ws,'',b['id']))
+        conn.execute("UPDATE booking_mail_outbox SET state='simulated' WHERE ws=? AND booking=? AND kind='verify'",(ws,b['id']))
+    assert u.post('/booking-email/verify/'+m['verify_token']).status_code==200
+    assert c.post('/api/booking-notifications-demo/'+b['id']+'/verify',json={}).status_code==409
+    assert c.get('/api/booking-notifications/'+b['id']).json()['verified'] is False
+    assert c.get('/api/booking-alert-retention').json()['email_expired_unverified']==1
+
+
+def test_replacing_email_preserves_history_and_skips_old_queue():
+    from store import now
+    c=setup_booking(auto=False)
+    post(c,'/api/demo/billing',{'plan':'lite','addons':['auto_booking','email']})
+    u,t=public(c);b=draft(u,t);assert confirm(u,t,b).status_code==200
+    path='/api/customer/bookings/'+b['id']+'/email'
+    body={'token':t,'confirmation':b['token'],'email':'old-privacy@example.com','consent':True}
+    post(u,path,body)
+    with db(True) as conn:
+        ws=one(conn,'SELECT ws FROM session WHERE token=?',(c.cookies.get('csai_session'),))['ws']
+        old=bn.contact(conn,ws,'',b['id'])
+        conn.execute('UPDATE booking_mail_contact SET updated=? WHERE ws=? AND agent=? AND booking=?',(now()-61,ws,'',b['id']))
+    post(u,path,dict(body,email='new-privacy@example.com'))
+    assert u.post('/booking-email/verify/'+old['verify_token']).status_code==200
+    assert u.post('/booking-email/unsubscribe/'+old['unsubscribe_token']).status_code==200
+    with db() as conn:
+        new=bn.contact(conn,ws,'',b['id'])
+        assert new['active'] and not new['verified'] and new['generation']!=old['generation']
+        assert one(conn,'SELECT state FROM booking_mail_outbox WHERE ws=? AND booking=? AND generation=?',(ws,b['id'],old['generation']))['state']=='skipped'
+        assert one(conn,'SELECT state FROM booking_mail_outbox WHERE ws=? AND booking=? AND generation=?',(ws,b['id'],new['generation']))['state']=='queued'
