@@ -1885,8 +1885,8 @@ async function openBookingAlertRetention(){
   const r=await api('/api/booking-alert-retention');
   modal('예약 알림 데이터 보관 현황',stack(
    helperText('현재 조회·검토용입니다. 기존 데이터는 자동 삭제하지 않습니다. 90일은 정리 검토 기준이며 확정된 보관 기간이 아닙니다.')+
-   table(['항목','건수'],[['등록된 이메일 연락처',r.email_contacts],['수신 해제 이메일 연락처',r.email_inactive],['인증 만료·미확인 이메일',r.email_expired_unverified],['90일 이전 이메일 발송 기록',r.email_old_records],['모의 문자·알림톡 연락처',r.preview_contacts],['90일 이전 모의 기록',r.preview_old_records]].map(([name,n])=>[name,n.toLocaleString()]),{numeric:[1]})+
-   helperText('예약 원본, 결제 기록과 사용량 원장은 이 화면의 정리 대상이 아닙니다. 연락처와 인증 링크는 표시하지 않습니다.')+
+   table(['항목','건수'],[['등록된 이메일 연락처',r.email_contacts],['수신 해제 이메일 연락처',r.email_inactive],['인증 만료·미확인 이메일',r.email_expired_unverified],['90일 이전 이메일 발송 기록',r.email_old_records],['종료된 이메일 기록 (정리 검토)',r.email_old_terminal_review??0],['미해결·최근 처리 이메일 기록 (보호)',r.email_old_protected??0],['모의 문자·알림톡 연락처',r.preview_contacts],['90일 이전 모의 기록',r.preview_old_records],['종료된 모의 기록 (정리 검토)',r.preview_old_terminal_review??0],['미해결 모의 기록 (보호)',r.preview_old_protected??0]].map(([name,n])=>[name,n.toLocaleString()]),{numeric:[1]})+
+   helperText('예약 원본, 결제 기록과 사용량 원장은 정리 대상이 아닙니다. 미해결 기록은 보호하며 종료된 기록도 삭제 가능 여부를 별도로 검토합니다. 연락처와 인증 링크는 표시하지 않습니다.')+
    actionGroup(btn('발송 기록 돌아가기','openBookingAlertHistory()'))));
  });
 }
