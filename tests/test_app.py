@@ -43,6 +43,29 @@ def test_free_gate_idempotency():
 def test_training_file_review_publish_and_duplicate():
     c=owner();f={'name':'faq.txt','data':base64.b64encode('주말 예약? => 주말 예약은 가능합니다.'.encode()).decode()};a=post(c,'/api/files',f);assert post(c,'/api/files',f)['duplicate'];j=post(c,'/api/training/estimate',{'files':[a['id']]});assert j['enough'];r=post(c,'/api/training/'+j['id']+'/run',{});assert c.get('/api/me').json()['credits']==20-r['cost'];assert c.get('/api/me').json()['published']=={};post(c,'/api/training/'+j['id']+'/publish',{});assert c.get('/api/me').json()['published']['faq'];assert c.post('/api/training/'+j['id']+'/run',json={}).status_code==409
 
+def test_training_removal_keeps_other_knowledge_and_spent_credits():
+    c=owner()
+    def run(q,a):
+        job=post(c,'/api/faq',{'q':q,'a':a})
+        post(c,'/api/training/'+job['id']+'/run',{})
+        return job['id']
+    keep=run('고정 질문?','남길 답변')
+    post(c,'/api/training/'+keep+'/publish',{})
+    remove=run('다른 질문?','지울 답변')
+    post(c,'/api/training/'+remove+'/publish',{})
+    draft=run('검토만 하는 질문?','미반영 답변')
+    balance=c.get('/api/me').json()['credits']
+    path='/api/training/'
+    assert c.delete(path+remove+'?expected=review').status_code==409
+    assert owner().delete(path+remove+'?expected=published').status_code==404
+    assert c.delete(path+draft+'?expected=review').json()['state']=='cancelled'
+    assert c.delete(path+remove+'?expected=published').json()['state']=='removed'
+    assert c.delete(path+remove+'?expected=published').json()['state']=='removed'
+    me=c.get('/api/me').json()
+    assert me['credits']==balance
+    assert me['published']['faq']==[{'q':'고정 질문?','a':'남길 답변'}]
+
+
 def test_training_failure_refund(monkeypatch):
     c=owner();j=post(c,'/api/training/estimate',{'text':'교육자료'});monkeypatch.setattr(ai,'train',lambda *a:(_ for _ in ()).throw(RuntimeError('test')));assert c.post('/api/training/'+j['id']+'/run',json={}).status_code==502;assert c.get('/api/me').json()['credits']==20
 
@@ -80,6 +103,23 @@ def test_booking_race_and_idempotent():
     with concurrent.futures.ThreadPoolExecutor(2) as ex:r=list(ex.map(lambda z:confirm(*z),[(a,t,x),(b,u,y)]))
     assert sorted(i.status_code for i in r)==[200,409];winner=(a,t,x) if r[0].status_code==200 else (b,u,y);assert confirm(*winner).json()['status']=='confirmed';assert len(c.get('/api/bookings').json())==1
 
+def test_booking_change_availability_uses_owned_booking_and_its_resource():
+    c=setup_booking();owner_client,token=public(c);other,other_token=public(c)
+    day=future()[:10]
+    booking=draft(owner_client,token,day+'T14:00')
+    assert confirm(owner_client,token,booking).json()['status']=='confirmed'
+    occupied=draft(other,other_token,day+'T16:00')
+    assert confirm(other,other_token,occupied).json()['status']=='confirmed'
+    path='/api/booking/availability'
+    query={'token':token,'date':day}
+    assert '14:30' not in post(owner_client,path,query)
+    change_query=query|{'change_booking_id':booking['id']}
+    slots=post(owner_client,path,change_query)
+    assert '14:30' in slots and '14:00' not in slots
+    assert '16:00' not in slots
+    assert other.post(path,json=change_query|{'token':other_token}).status_code==404
+
+
 def test_booking_payment_and_manual():
     c=setup_booking(payment=True);u,t=public(c);b=draft(u,t);r=confirm(u,t,b);assert r.json()['status']=='pending_payment';path='/api/bookings/'+b['id'];assert c.post(path,json={'action':'approve'}).status_code==409;assert post(c,path,{'action':'approve','paid':True})['status']=='confirmed';assert post(c,path,{'action':'cancel'})['status']=='cancelled'
     c=setup_booking(auto=False);u,t=public(c);b=draft(u,t);assert confirm(u,t,b).json()['status']=='pending';assert post(c,'/api/bookings/'+b['id'],{'action':'approve'})['status']=='confirmed'
@@ -98,3 +138,35 @@ def test_refund_followup_and_unknown_off():
 
 def test_old_booking_draft_invalidated():
     c=setup_booking();u,t=public(c);a=draft(u,t);b=draft(u,t);assert confirm(u,t,a).status_code==409;assert confirm(u,t,b).status_code==200
+
+
+def test_published_training_manual_edit_replaces_only_edited_content(monkeypatch):
+    c = owner()
+    teach(c, '영업시간?', '오전 10시부터예요.')
+    quote = post(c, '/api/faq', {'q': '교환 기한?', 'a': '7일이에요.'})
+    path = '/api/training/' + quote['id']
+    post(c, path + '/run', {})
+    post(c, path + '/publish', {})
+    job = next(j for j in c.get('/api/training').json() if j['id'] == quote['id'])
+    credits = c.get('/api/me').json()['credits']
+    previous = job['result']
+    result = previous | {'style': '짧은 존댓말', 'rules': ['교환은 14일 이내 가능해요.'],
+                         'faq': [{'q': '교환 기한?', 'a': '14일이에요.'}]}
+    def unexpected_ai(*args, **kwargs):
+        raise AssertionError('Direct edits must not call AI')
+    monkeypatch.setattr(ai, 'call', unexpected_ai)
+    payload = {'previous': previous, 'result': result}
+    assert c.patch(path + '/published', json=payload).status_code == 200
+    assert c.patch(path + '/published', json=payload).status_code == 200
+    stale = payload | {'result': result | {'style': '오래된 편집 내용'}}
+    assert c.patch(path + '/published', json=stale).status_code == 409
+    me = c.get('/api/me').json()
+    assert me['credits'] == credits
+    assert me['published']['faq'] == [{'q': '영업시간?', 'a': '오전 10시부터예요.'},
+                                     {'q': '교환 기한?', 'a': '14일이에요.'}]
+    assert all(rule not in me['published']['rules'] for rule in previous['rules'])
+    assert '교환은 14일 이내 가능해요.' in me['published']['rules']
+    assert me['published']['style'] == '짧은 존댓말'
+    after = next(j for j in c.get('/api/training').json() if j['id'] == job['id'])
+    assert after['state'] == 'published' and after['cost'] == job['cost']
+    assert c.get('/api/knowledge/versions').json()[0]['label'] == '반영 내용 수정 전'

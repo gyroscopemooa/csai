@@ -63,7 +63,7 @@ def resolve(c,slug):
     return None,None
 
 def appearance(w,s):
-    a=entitlements(w);return {'logo':s.get('logo',''),'color':s.get('color','#3182F6') if 'design' in a else '#3182F6','unbrand':bool(s.get('unbrand') and 'unbrand' in a),'theme':s.get('theme','dark') if 'design' in a else 'dark','density':s.get('density','normal') if 'design' in a else 'normal','bubble_radius':s.get('bubble_radius','rounded') if 'design' in a else 'rounded','brand_name_wave':s.get('brand_name_wave') is not False}
+    a=entitlements(w);return {'logo':s.get('logo',''),'color':s.get('color','#3182F6') if 'design' in a else '#3182F6','background_color':s.get('background_color','') if 'design' in a else '','unbrand':bool(s.get('unbrand') and 'unbrand' in a),'theme':s.get('theme','dark') if 'design' in a else 'dark','density':s.get('density','normal') if 'design' in a else 'normal','bubble_radius':s.get('bubble_radius','rounded') if 'design' in a else 'rounded','brand_name_wave':s.get('brand_name_wave') is not False}
 def chat_profile(s):
     p=s.get('chat_profile') or {}
     return {'show_at_start':p.get('show_at_start') is True,'title':p.get('title',''),'message':p.get('message',''),'photo':p.get('photo',''),'links':p.get('links',[]),'contacts':p.get('contacts',[]),'notice_mode':p.get('notice_mode','manual'),'manual_notice':s.get('notice','')}
@@ -172,7 +172,12 @@ def set_appearance(body:dict,ws=Depends(ident)):
                 except Exception:raise HTTPException(422,'유효한 이미지 파일을 선택하세요.')
             else:s['logo']=''
         if 'color' in body:require('design' in a);require(isinstance(body['color'],str) and bool(re.fullmatch(r'#[0-9a-fA-F]{6}',body['color'])),'색상 형식 오류',422);s['color']=body['color']
-        for key,choices in {'theme':{'dark','toss','messenger','premium'},'density':{'normal','compact','roomy'},'bubble_radius':{'rounded','square'}}.items():
+        if 'background_color' in body:
+            require('design' in a)
+            value=body['background_color']
+            require(isinstance(value,str) and (not value or re.fullmatch(r'#[0-9a-fA-F]{6}',value)),'채팅 배경색 형식 오류',422)
+            s['background_color']=value.upper()
+        for key,choices in {'theme':{'dark','toss','messenger','honey','premium'},'density':{'normal','compact','roomy'},'bubble_radius':{'rounded','square'}}.items():
             if key in body:require('design' in a);require(isinstance(body[key],str) and body[key] in choices,'디자인 옵션 오류',422);s[key]=body[key]
         if 'brand_name_wave' in body:
             require(type(body['brand_name_wave']) is bool,'업체 이름 효과 설정 오류',422)

@@ -43,7 +43,7 @@ with sync_playwright() as pw:
     file_chooser.value.set_files({
         "name": "conversations.json",
         "mimeType": "application/json",
-        "buffer": json.dumps([CONVERSATION]).encode(),
+        "buffer": json.dumps([CONVERSATION, dict(CONVERSATION, title="범위 밖 대화", create_time=1704067200)]).encode(),
     })
     expect(panel.locator("#memory-file-status")).to_have_text("conversations.json")
     submit.click()
@@ -59,6 +59,7 @@ with sync_playwright() as pw:
     submit.click()
     expect(panel.get_by_role("heading", name="사전 확인 결과")).to_be_visible()
     expect(panel.get_by_text("사업 운영 질문", exact=False)).to_be_visible()
+    expect(panel.get_by_text("범위 밖 대화", exact=False)).to_have_count(0)
     panel.get_by_role("button", name="검색 결과 모두 선택").click()
     expect(panel.locator("[data-memory-total]")).to_contain_text("선택 1개")
     panel.locator("#memory-query").fill("일치하지 않는 제목")

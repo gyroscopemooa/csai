@@ -12,6 +12,8 @@ OPERATOR_OWNERS={x.strip() for x in os.getenv('OPERATOR_OWNERS','').split(',') i
 OPERATOR_EMAILS={x.strip().lower() for x in os.getenv('OPERATOR_EMAILS','').split(',') if x.strip()}
 APP_URL=os.getenv('APP_URL','http://127.0.0.1:3000').rstrip('/')
 PLAN={x['id']:x for x in CAT['plans']}; ADD={x['id']:x for x in CAT['addons']}; PACK={x['id']:x for x in CAT['packages']}
+OPERATOR_ANSWER_REFERENCE = PLAN['lite']
+OPERATOR_ANSWER_UNIT_KRW = OPERATOR_ANSWER_REFERENCE['price'] / OPERATOR_ANSWER_REFERENCE['quantity']
 def uid(): return secrets.token_urlsafe(18)
 def now(): return int(time.time())
 def dump(x): return json.dumps(x,ensure_ascii=False,separators=(',',':'))
@@ -70,12 +72,24 @@ def init():
         CREATE TABLE IF NOT EXISTS education_reservation(id TEXT PRIMARY KEY,ws TEXT NOT NULL REFERENCES workspace(id),wallet TEXT NOT NULL,wallet_ref TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>=0),state TEXT NOT NULL,cost INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS ledger(id TEXT PRIMARY KEY,ws TEXT NOT NULL REFERENCES workspace(id),kind TEXT NOT NULL,delta INTEGER NOT NULL,ref TEXT,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS booking(id TEXT PRIMARY KEY,ws TEXT NOT NULL REFERENCES workspace(id),visitor TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,resource TEXT NOT NULL,payload TEXT NOT NULL,version INTEGER NOT NULL,fields TEXT NOT NULL,status TEXT NOT NULL,customer_ok INTEGER NOT NULL DEFAULT 0,paid INTEGER NOT NULL DEFAULT 0,token TEXT NOT NULL,created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS booking_conversation(ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,thread TEXT NOT NULL,PRIMARY KEY(ws,agent,booking));
+        CREATE INDEX IF NOT EXISTS booking_conversation_thread ON booking_conversation(ws,agent,thread);
         CREATE INDEX IF NOT EXISTS booking_range ON booking(ws,resource,status,start,end);
         CREATE TABLE IF NOT EXISTS work(id TEXT PRIMARY KEY,ws TEXT NOT NULL REFERENCES workspace(id),kind TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS oauth_state(state TEXT PRIMARY KEY,expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS trial_invite(id TEXT PRIMARY KEY,code_hash TEXT UNIQUE NOT NULL,chat_limit INTEGER NOT NULL,credit_limit INTEGER NOT NULL,booking_limit INTEGER NOT NULL DEFAULT 10,expires INTEGER NOT NULL,days INTEGER NOT NULL DEFAULT 14,created INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,used_by TEXT UNIQUE,used_at INTEGER);
         CREATE TABLE IF NOT EXISTS trial_access(ws TEXT PRIMARY KEY REFERENCES workspace(id),invite_id TEXT UNIQUE REFERENCES trial_invite(id),chat_limit INTEGER NOT NULL,chat_used INTEGER NOT NULL DEFAULT 0,credit_limit INTEGER NOT NULL,credit_used INTEGER NOT NULL DEFAULT 0,booking_limit INTEGER NOT NULL DEFAULT 10,expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS operator_wallet(ws TEXT PRIMARY KEY REFERENCES workspace(id),period TEXT NOT NULL,chat_used INTEGER NOT NULL DEFAULT 0,credit_used INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS llm_call(id TEXT PRIMARY KEY,ws TEXT NOT NULL,agent TEXT NOT NULL,source TEXT NOT NULL,model TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,http_status INTEGER,provider_ref TEXT,input_tokens INTEGER,cached_input_tokens INTEGER,output_tokens INTEGER,estimated_cost_usd REAL);
+        CREATE INDEX IF NOT EXISTS llm_call_workspace_source ON llm_call(ws,source);
+        CREATE TABLE IF NOT EXISTS operator_chat_activity(id TEXT PRIMARY KEY,ws TEXT NOT NULL,period TEXT NOT NULL,channel TEXT NOT NULL,question_chars INTEGER NOT NULL,reply_chars INTEGER,unit_krw REAL,created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS operator_chat_activity_scope ON operator_chat_activity(ws,period,created);
+        CREATE TABLE IF NOT EXISTS operator_chat_thread(activity TEXT PRIMARY KEY REFERENCES operator_chat_activity(id), thread TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS operator_chat_thread_scope ON operator_chat_thread(thread,activity);
+        CREATE TABLE IF NOT EXISTS llm_chat_activity(call_id TEXT PRIMARY KEY REFERENCES llm_call(id),activity TEXT NOT NULL REFERENCES operator_chat_activity(id));
+        CREATE INDEX IF NOT EXISTS llm_chat_activity_scope ON llm_chat_activity(activity);
+        CREATE TABLE IF NOT EXISTS llm_training_job(call_id TEXT PRIMARY KEY REFERENCES llm_call(id), ws TEXT NOT NULL, job TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS llm_training_job_scope ON llm_training_job(ws,job);
         CREATE TABLE IF NOT EXISTS model_usage(id TEXT PRIMARY KEY,ws TEXT NOT NULL REFERENCES workspace(id),kind TEXT NOT NULL,model TEXT NOT NULL,mode TEXT NOT NULL,input_tokens INTEGER NOT NULL DEFAULT 0,cached_input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,estimated_cost_usd REAL NOT NULL DEFAULT 0,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS policy_acceptance(ws TEXT NOT NULL REFERENCES workspace(id),version TEXT NOT NULL,terms INTEGER NOT NULL,privacy INTEGER NOT NULL,ai INTEGER NOT NULL,dpa INTEGER NOT NULL,marketing INTEGER NOT NULL DEFAULT 0,accepted INTEGER NOT NULL,PRIMARY KEY(ws,version));
         CREATE TABLE IF NOT EXISTS automation_ack(ws TEXT PRIMARY KEY REFERENCES workspace(id),version TEXT NOT NULL,accepted INTEGER NOT NULL);

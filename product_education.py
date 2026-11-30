@@ -119,10 +119,23 @@ def validate_job(c,ws,m):
 def publish(c,ws,j,m):
     validate_job(c,ws,m);result=loads(j['result'])
     # Product-local data, never global instructions or style. Only approved result is used.
-    clean={'faq':[{'q':ai.clean(x['q'])[:300],'a':ai.clean(x['a'])[:600]} for x in result.get('faq',[])[:10] if isinstance(x,dict) and isinstance(x.get('q'),str) and isinstance(x.get('a'),str)],'facts':[ai.clean(x)[:400] for x in result.get('rules',[])[:10] if isinstance(x,str)]}
+    clean=approved_content(result)
     c.execute('UPDATE smartstore_detail SET approved=? WHERE ws=? AND agent=? AND product_id=? AND fingerprint=?',(dump(clean),ws,m['agent'],m['product_id'],m['fingerprint']))
     c.execute("UPDATE training SET state='published' WHERE ws=? AND id=?",(ws,j['id']))
     return {'ok':True,'product_only':True}
+
+def approved_content(result):
+    return {'faq':[{'q':ai.clean(x['q'])[:300],'a':ai.clean(x['a'])[:600]} for x in result.get('faq',[])[:10] if isinstance(x,dict) and isinstance(x.get('q'),str) and isinstance(x.get('a'),str)],'facts':[ai.clean(x)[:400] for x in result.get('rules',[])[:10] if isinstance(x,str)]}
+
+def remove_published(c,ws,job,m):
+    detail=detail_row(c,ws,m['agent'],m['product_id'])
+    if not detail or detail['fingerprint']!=m['fingerprint'] or not detail['approved']:return
+    target=approved_content(loads(job['result']))
+    if loads(detail['approved'])!=target:return
+    others=rows(c,"SELECT t.result FROM product_training p JOIN training t ON t.id=p.training AND t.ws=p.ws WHERE p.ws=? AND p.agent=? AND p.product_id=? AND p.fingerprint=? AND t.state='published' AND t.id<>? ORDER BY t.rowid DESC",(ws,m['agent'],m['product_id'],m['fingerprint'],job['id']))
+    alternatives=[approved_content(loads(other['result'])) for other in others]
+    replacement=target if target in alternatives else (alternatives[0] if alternatives else {})
+    c.execute('UPDATE smartstore_detail SET approved=? WHERE ws=? AND agent=? AND product_id=? AND fingerprint=?',(dump(replacement),ws,m['agent'],m['product_id'],m['fingerprint']))
 
 def enrich(c,ws,agent,pid):
     row=detail_row(c,ws,agent,pid)

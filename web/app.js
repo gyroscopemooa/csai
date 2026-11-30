@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), money=x=>Number(x).toLocaleString('ko-KR')+'원', enc=encodeURIComponent;
-let cfg,me,route='education',chatSession=null,chatMessages=[],threadId=null,files=[],estimate=null,fields=null,selectedDate=null,calendarMonth=new Date(),selectedPlan='lite',selectedAdd=new Set(),allPlan='basic',allEducation='',pub=null,renderId=0,publicMode=location.pathname.startsWith('/c/')||location.pathname.startsWith('/widget/'),slug=location.pathname.split('/')[2];
-const btn=(text,fn,cls='')=>`<button type="button" class="ui-button ${cls||'secondary'}" onclick="${fn}">${e(text)}</button>`, card=(title,body)=>`<section class="card app-card"><h2>${e(title)}</h2>${body}</section>`, input=(id,v='',type='text',ph='')=>`<input id="${id}" type="${type}" value="${e(v)}" placeholder="${e(ph)}">`, ta=(id,v='')=>`<textarea id="${id}">${e(v)}</textarea>`, select=(id,opts,v)=>`<select id="${id}">${opts.map(([k,n])=>`<option value="${e(k)}" ${k===v?'selected':''}>${e(n)}</option>`).join('')}</select>`, pageTop=(h,s)=>`<div class="top page-heading"><div><h1>${e(h)}</h1><p class="muted">${e(s)}</p></div></div>`, has=k=>me?.entitlements.includes(k), go=p=>location.hash=p, val=id=>$('#'+id).value, checked=id=>$('#'+id).checked;
+let cfg,me,route='education',chatSession=null,chatMessages=[],threadId=null,files=[],fields=null,selectedDate=null,calendarMonth=new Date(),selectedPlan='lite',selectedAdd=new Set(),allPlan='basic',allEducation='',pub=null,renderId=0,publicMode=location.pathname.startsWith('/c/')||location.pathname.startsWith('/widget/'),slug=location.pathname.split('/')[2];
+const btn=(text,fn,cls='')=>`<button type="button" class="ui-button ${cls||'secondary'}" onclick="${fn}">${e(text)}</button>`, card=(title,body)=>`<section class="card app-card"><h2>${e(title)}</h2>${body}</section>`, input=(id,v='',type='text',ph='')=>`<input id="${id}" type="${type}" value="${e(v)}" placeholder="${e(ph)}">`, ta=(id,v='')=>`<textarea id="${id}">${e(v)}</textarea>`, select=(id,opts,v)=>`<select id="${id}">${opts.map(([k,n])=>`<option value="${e(k)}" ${k===v?'selected':''}>${e(n)}</option>`).join('')}</select>`, pageTop=(h,s,actions='')=>`<div class="top page-heading"><div><h1>${e(h)}</h1><p class="muted">${e(s)}</p></div>${actions}</div>`, has=k=>me?.entitlements.includes(k), go=p=>location.hash=p, val=id=>$('#'+id).value, checked=id=>$('#'+id).checked;
 function stack(content,{gap='default'}={}){
  return `<div class="ui-stack${gap==='default'?'':` ui-stack-${gap}`}">${content}</div>`;
 }
@@ -112,8 +112,8 @@ function emptyState(message,{title='',icon=''}={}){
  return `<div class="ui-empty">${icon?uiIcon(icon):''}${title?`<strong>${e(title)}</strong>`:''}${helperText(message)}</div>`;
 }
 function statusBadge(text,tone='neutral'){return `<span class="ui-badge" data-tone="${e(tone)}">${e(text)}</span>`;}
-function accordion(title,content,{className='',open=false}={}){
- return `<details class="ui-accordion ${className}" ${open?'open':''}><summary><span>${e(title)}</span>${uiIcon('chevron-down')}</summary><div class="ui-accordion-content">${content}</div></details>`;
+function accordion(title,content,{className='',open=false,onToggle=''}={}){
+ return `<details class="ui-accordion ${className}" ${open?'open':''}${onToggle?` ontoggle="${e(onToggle)}"`:''}><summary><span>${e(title)}</span>${uiIcon('chevron-down')}</summary><div class="ui-accordion-content">${content}</div></details>`;
 }
 function tooltip(id,description,control){
  return `<span class="ui-tooltip">${control}<span id="${e(id)}" role="tooltip">${e(description)}</span></span>`;
@@ -158,8 +158,8 @@ document.addEventListener('pointerdown',event=>{
   if(!group.contains(event.target))hideMorphTooltip(group);
  }
 });
-function checkbox(id,text,{checked=false,form='',className='',hint=''}={}){
- return `<label class="ui-check ${e(className)}"><input class="ui-choice" id="${e(id)}" type="checkbox"${checked?' checked':''}${form?` form="${e(form)}"`:''}><span>${e(text)}${hint?`<small>${e(hint)}</small>`:''}</span></label>`;
+function checkbox(id,text,{checked=false,form='',className='',hint='',onchange=''}={}){
+ return `<label class="ui-check ${e(className)}"><input class="ui-choice" id="${e(id)}" type="checkbox"${checked?' checked':''}${form?` form="${e(form)}"`:''}${onchange?` onchange="${e(onchange)}"`:''}><span>${e(text)}${hint?`<small>${e(hint)}</small>`:''}</span></label>`;
 }
 function label(text,body,{labelId='',hint=''}={}){
  const field=/^<(?:input|select|textarea)\b[^>]*\bid="([^"]+)"/.exec(body);
@@ -171,19 +171,152 @@ function label(text,body,{labelId='',hint=''}={}){
   ${meta?`<div class="ui-field-meta">${hint?`<span class="ui-hint"${hintId?` id="${e(hintId)}"`:''}>${e(hint)}</span>`:''}</div>`:''}</div>`;
 }
 const names={agents:'AI 상담원 관리',inbox:'통합 상담함','consultation-center':'상담센터',preview:'채팅창 미리보기',education:'AI 교육시키기',calendar:'일정표 보기',customers:'고객·업무 관리',channels:'외부 채널 연동',alerts:'알림',settings:'설정',pricing:'요금제 및 결제',allinone:'올인원 패키지'}, states={open:'진행 중',pending:'승인 대기',pending_payment:'결제 확인 대기',confirmed:'확정',cancelled:'취소',completed:'완료',resolved:'처리 완료',draft:'작성 중'};
-async function api(path,body,method){let r=await fetch(path,{method:method||(body===undefined?'GET':'POST'),headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(r.status===204)return {};let x=await r.json().catch(()=>({detail:'서버 응답 오류'}));if(!r.ok){let err=new Error(typeof x.detail==='string'?x.detail:JSON.stringify(x.detail));err.status=r.status;throw err}return x}
+// Loading Success and Thinking Sphere motion adapted from DesignBookmark.
+const pendingAppWork = new Map();
+let appLoadingTimer, appSphereTimer, appSuccessTimer, appSphereFrame;
+function drawAppSphere(canvas) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const count = 720, goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const started = performance.now();
+  const mask = document.createElement('canvas');
+  mask.width = mask.height = 160;
+  const ink = mask.getContext('2d');
+  ink.font = 'bold 32px sans-serif';
+  ink.textAlign = 'center';
+  ink.textBaseline = 'middle';
+  ink.fillText('Loading…', 80, 80);
+  const pixels = ink.getImageData(0, 0, 160, 160).data;
+  const letters = [];
+  for (let y = 55; y < 105; y += 2) {
+    for (let x = 2; x < 158; x += 2) {
+      if (pixels[(y * 160 + x) * 4 + 3] > 128) letters.push([x, y]);
+    }
+  }
+  const control = canvas.parentElement;
+  let rotation = 0, blend = 0, pressed = false, pointerStart, dragged = false;
+  control.setAttribute('aria-pressed', 'false');
+  control.onpointerdown = event => { pointerStart = event.clientX; dragged = false; };
+  control.onpointermove = event => {
+    if (pointerStart === undefined || !event.buttons) return;
+    const distance = event.clientX - pointerStart;
+    if (Math.abs(distance) < 4 && !dragged) return;
+    dragged = true;
+    pointerStart = event.clientX;
+    rotation += distance * .025;
+    if (reduce.matches) draw(started);
+  };
+  control.onpointerup = control.onpointercancel = () => { pointerStart = undefined; };
+  control.onclick = event => {
+    if (dragged && event.detail) { dragged = false; return; }
+    pressed = !pressed;
+    control.setAttribute('aria-pressed', String(pressed));
+    if (reduce.matches) draw(started);
+  };
+  const draw = now => {
+    const t = reduce.matches ? 0 : (now - started) / 1000;
+    const angle = t * .65 + rotation, cos = Math.cos(angle), sin = Math.sin(angle);
+    const target = pressed && letters.length ? 1 : 0;
+    blend = reduce.matches ? target : blend + (target - blend) * .075;
+    ctx.clearRect(0, 0, 160, 160);
+    ctx.fillStyle = getComputedStyle(canvas).color;
+    for (let i = 0; i < count; i++) {
+      const y = 1 - 2 * (i + .5) / count;
+      const ring = Math.sqrt(1 - y * y);
+      const x = ring * Math.cos(i * goldenAngle), z = ring * Math.sin(i * goldenAngle);
+      const depth = x * sin + z * cos;
+      const radius = 55 * (1 + .07 * Math.sin(6 * y + t * 2) * Math.cos(5 * x + t));
+      const [letterX, letterY] = letters[Math.floor(i * letters.length / count)] || [80, 80];
+      const pointX = 80 + (x * cos - z * sin) * radius;
+      const pointY = 80 + y * radius;
+      const delay = letterX / 160 * .18 + (i % 11) * .006;
+      const stagger = Math.max(0, Math.min(1, (blend - delay) / .76));
+      const u = stagger * stagger * (3 - 2 * stagger);
+      const wave = Math.sin(Math.PI * u);
+      const twist = wave * (i % 2 ? .9 : -.9);
+      const dx = pointX - 80, dy = pointY - 80;
+      const curlX = dx * Math.cos(twist) - dy * Math.sin(twist) - dx;
+      const curlY = dx * Math.sin(twist) + dy * Math.cos(twist) - dy;
+      const opacity = .12 + .75 * (depth + 1) / 2;
+      ctx.globalAlpha = opacity + (.92 - opacity) * u;
+      ctx.beginPath();
+      ctx.arc(pointX + (letterX - pointX) * u + curlX, pointY + (letterY - pointY) * u + curlY - wave * 12, .53 + .48 * (depth + 1) * (1 - u), 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    if (!reduce.matches) appSphereFrame = requestAnimationFrame(draw);
+  };
+  draw(started);
+}
+function updateAppLoading(state) {
+  const status = document.getElementById('app-loading');
+  if (!status) return;
+  const wasLarge = status.dataset.state === 'large';
+  const work = [...pendingAppWork.values()].at(-1);
+  status.dataset.state = state;
+  status.hidden = state === 'idle';
+  status.querySelector('.app-loading-label').textContent = state === 'large' ? 'Loading…' : state === 'success' ? '완료' : work?.label || '';
+  if (wasLarge && state !== 'large') cancelAnimationFrame(appSphereFrame);
+  if (!wasLarge && state === 'large') drawAppSphere(status.querySelector('canvas'));
+}
+async function withAppLoading(label, task, showSuccess = false, long = false) {
+  const token = Symbol();
+  const status = document.getElementById('app-loading');
+  if (!status) return task();
+  const idle = pendingAppWork.size === 0;
+  pendingAppWork.set(token, {label});
+  if (idle) {
+    clearTimeout(appSuccessTimer);
+    updateAppLoading('idle');
+    appLoadingTimer = setTimeout(() => updateAppLoading('small'), 200);
+    appSphereTimer = setTimeout(() => updateAppLoading('large'), long ? 550 : 1600);
+  } else if (!status.hidden) updateAppLoading(status.dataset.state);
+  let succeeded = false;
+  try {
+    const result = await task();
+    succeeded = true;
+    return result;
+  } finally {
+    pendingAppWork.delete(token);
+    if (pendingAppWork.size) {
+      if (!status.hidden) updateAppLoading(status.dataset.state);
+    } else {
+      clearTimeout(appLoadingTimer);
+      clearTimeout(appSphereTimer);
+      if (succeeded && showSuccess && status.dataset.state === 'small') {
+        updateAppLoading('success');
+        appSuccessTimer = setTimeout(() => updateAppLoading('idle'), 750);
+      } else updateAppLoading('idle');
+    }
+  }
+}
+function api(path, body, method, {background = false} = {}) {
+  const request = () => requestApi(path, body, method);
+  if (background) return request();
+  const label = (method || (body === undefined ? 'GET' : 'POST')) === 'GET'
+    ? '불러오는 중…' : '처리 중…';
+  return withAppLoading(label, request, body !== undefined || !!method && method !== 'GET', path.startsWith('/api/training/') && path.endsWith('/run'));
+}
+function render() {
+  return withAppLoading('화면 불러오는 중…', renderView);
+}
+async function requestApi(path,body,method){let r=await fetch(path,{method:method||(body===undefined?'GET':'POST'),headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(r.status===204)return {};let x=await r.json().catch(()=>({detail:'서버 응답 오류'}));if(!r.ok){let err=new Error(typeof x.detail==='string'?x.detail:JSON.stringify(x.detail));err.status=r.status;throw err}return x}
 function toast(text){document.querySelector('.toast')?.remove();let d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=text;document.body.append(d);setTimeout(()=>d.remove(),3500)}
 const modalDismissals=new WeakMap();
-function modal(title,html,{closeLabel='닫기',dismissOnBackdrop=true,canClose,onClose,className=''}={}){
+function modal(title,html,{closeLabel='닫기',dismissOnBackdrop=true,canClose,onClose,className='',footerActions='',headerClose=false}={}){
  const previous=$('.modal'),dismissPrevious=modalDismissals.get(previous);
  if(dismissPrevious){if(!dismissPrevious(false))return null;}
  else previous?.remove();
- if(!me&&!publicMode&&!loginRoute()){
+ if(!me&&!publicMode){
   document.body.insertAdjacentHTML('beforeend',`<div class="modal" onclick="if(event.target===this)this.remove()"><div class="card"><h2>${e(title)}</h2>${html}<div style="margin-top:12px"><button onclick="this.closest('.modal').remove()">닫기</button></div></div></div>`);
   return;
  }
+ const closeButton=`<button type="button" class="ui-button secondary${headerClose?' ui-sm':''}" data-modal-dismiss>${e(closeLabel)}</button>`;
+ const titleMarkup=`<h2 id="ui-modal-title">${e(title)}</h2>`;
+ const heading=headerClose?`<div class="ui-modal-heading">${titleMarkup}${closeButton}</div>`:titleMarkup;
+ const footer=!headerClose||footerActions?`<div class="ui-modal-footer">${headerClose?'':closeButton}${footerActions}</div>`:'';
  const opener=document.activeElement;
- document.body.insertAdjacentHTML('beforeend',`<div class="modal ui-modal ${e(className)}"><div class="card app-card ui-modal-panel" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title"><h2 id="ui-modal-title">${e(title)}</h2>${html}<div class="ui-modal-footer"><button type="button" class="ui-button secondary" data-modal-dismiss>${e(closeLabel)}</button></div></div></div>`);
+ document.body.insertAdjacentHTML('beforeend',`<div class="modal ui-modal ${e(className)}"><div class="card app-card ui-modal-panel" role="dialog" aria-modal="true" aria-labelledby="ui-modal-title">${heading}${html}${footer}</div></div>`);
  const overlay=$('.ui-modal'),panel=overlay.querySelector('.ui-modal-panel');
  const dismiss=(restoreFocus=true)=>{
   if(canClose&&!canClose())return false;
@@ -216,12 +349,174 @@ function modal(title,html,{closeLabel='닫기',dismissOnBackdrop=true,canClose,o
 async function act(fn){try{await fn()}catch(x){toast(x.message)}}
 const seededLocalWorkspaces=new Set();
 async function refresh(){me=await api('/api/me');if(me.sample_tools&&!seededLocalWorkspaces.has(me.slug)){try{if(sessionStorage.getItem('csai-hide-samples:'+me.slug)!=='1')await api('/api/demo/samples',{});seededLocalWorkspaces.add(me.slug)}catch(x){console.warn('Local sample setup:',x.message)}}}
-async function switchDemoView(mode){if(educationBusy){toast('진행 중인 교육 작업을 마친 뒤 전환해 주세요.');return;}if(!['free','subscriber','subscriber_agent','developer'].includes(mode))return;await act(async()=>{await api('/api/demo/view',{mode});chatSession=null;chatMessages=[];threadId=null;previewAgent='';brandEditor='';inboxAgent='all';qualityAgent='';calendarAgent='';crmAgent='';calendarProfile=null;calendarRange=null;calendarRangeAnchor='';calendarRangeMode=false;selectedDate=null;estimate=null;educationAgent='';trainingChat=[];resetEducationDraft();$('#education-workspace')?.remove();await refresh();await render();toast('로컬 화면을 전환했습니다. 실제 결제는 없습니다.')})}
+async function switchDemoView(mode){if(educationBusy){toast('진행 중인 교육 작업을 마친 뒤 전환해 주세요.');return;}if(!['free','subscriber','subscriber_agent','developer'].includes(mode))return;await act(async()=>{await api('/api/demo/view',{mode});chatSession=null;chatMessages=[];threadId=null;previewAgent='';brandEditor='';inboxAgent='all';qualityAgent='';calendarAgent='';crmAgent='';calendarProfile=null;calendarRange=null;calendarRangeAnchor='';calendarRangeMode=false;selectedDate=null;educationAgent='';trainingChat=[];resetEducationDraft();$('#education-workspace')?.remove();await refresh();await render();toast('로컬 화면을 전환했습니다. 실제 결제는 없습니다.')})}
 function freeFeaturePreview(){return !!me&&!me.operator&&!me.trial;}
-function previewNotice(key,description,{detailsOnly=false}={}){
+const chatFeatureActions={
+ design:['디자인 조정','appearance-design-heading','settings-design-heading'],
+ unbrand:['브랜드 표시 설정','','settings-brand-heading'],
+ custom_url:['상담 주소 설정','','settings-alias-heading'],
+};
+const chatFeatureTrialNames={design:'고급 디자인 체험',unbrand:'브랜드 표시 체험',custom_url:'지정 URL 체험'};
+const customerFeatureDescriptions={
+ crm:'고객 연락처와 메모를 저장하고 이전 상담을 연결합니다.',
+ quote:'견적 문의를 받아 등록한 단가로 초안을 만들고, 확인 후 고객에게 보냅니다.',
+ tasks:'고객 요청을 담당자가 처리할 일로 등록하고 완료 여부를 확인합니다.',
+ leads:'상담을 일반 문의, 관심 고객, 구매·예약 의사로 분류합니다.',
+ complaints:'배송 지연이나 환불 요청 같은 불만을 접수하고 처리 상태를 관리합니다.',
+ stats:'기간별 상담량, 완료율, 미학습 질문을 확인합니다.',
+ export:'상담 기록을 검색·필터링할 수 있는 엑셀 파일로 내려받습니다.',
+};
+const addonDescriptions={
+ ...customerFeatureDescriptions,
+ widget:'홈페이지에 상담 버튼을 붙입니다. 고객이 누르면 사이트 안에서 채팅창이 열립니다.',
+ naver:'네이버 톡톡으로 들어온 문의를 상담함에서 확인하는 연동입니다. 채널 권한과 연결 설정이 필요합니다.',
+ kakao:'카카오 채널의 AI 챗봇을 통해 들어온 문의를 확인합니다. 챗봇·채널 권한과 연결 설정이 필요합니다.',
+ channels:'네이버 톡톡과 카카오 채널 문의를 한 상담함에서 확인하는 묶음 옵션입니다.',
+ multilingual:'고객이 외국어로 문의하면 해당 언어로 답하도록 상담을 설정합니다.',
+ extra_agent:'업체나 브랜드마다 별도 상담 링크, 프로필, 교육 자료를 씁니다. 상담량과 교육 크레딧은 계정에서 공유합니다.',
+ design:'스킨, 배경색, 강조색, 말풍선 모서리와 간격을 설정하고 고객 채팅에 적용합니다.',
+ unbrand:'고객 채팅의 CS AI 표시를 간소화합니다. AI 상담 안내는 유지합니다.',
+ custom_url:'고객 상담 주소 뒤에 업체명 같은 짧은 이름을 지정합니다. 저장 후 채팅을 공개하면 공유할 수 있습니다.',
+ domain:'보유한 도메인에 고객 상담 페이지를 연결합니다. 도메인 인증과 DNS 설정이 필요합니다.',
+ calendar:'예약을 달력과 시간대별로 확인하고, 담당자와 예약 양식을 관리합니다.',
+ auto_booking:'고객이 가능한 시간을 선택한 뒤, 허용한 조건에 맞으면 예약을 자동 확정합니다.',
+ change_booking:'고객의 기존 예약 변경·취소 요청을 받고 승인 여부를 관리합니다.',
+ google_calendar:'예약을 Google Calendar에 연결하는 옵션입니다. Google 계정 인증과 연동 설정이 필요합니다.',
+ booking_alert:'예약 확정 등 주요 변동을 알림으로 전달하는 옵션입니다. 사용하는 알림 채널에 따라 발송 비용이 별도일 수 있습니다.',
+ retention:'오래된 상담 기록까지 조회할 수 있도록 상담함의 조회 범위를 넓힙니다.',
+ external_api:'발급받은 API 키로 외부 프로그램에서 허용된 상담, 예약, 업무 기능을 호출합니다.',
+ push:'브라우저를 통해 문의·예약 등 업무 알림을 받는 옵션입니다. 기기 등록과 알림 권한이 필요합니다.',
+ email:'업무 알림을 지정한 이메일로 받도록 설정합니다. 실제 발송에는 발송 환경 설정이 필요합니다.',
+ unknown_alert:'AI가 답하지 못한 문의를 알림으로 확인해 담당자 답변이나 추가 교육으로 이어갈 수 있습니다.',
+ new_alert:'새 상담이 들어왔을 때 알림으로 확인할 수 있습니다.',
+ report:'상담량, 완료 건수, 미학습 질문을 일간 또는 주간으로 모아 확인합니다.',
+ custom_integration:'승인한 업무 요청을 외부 시스템에 보내고 결과를 가져오는 연동입니다. 대상 시스템 설정이 필요합니다.',
+};
+const basicFeatureDescriptions={
+ '최초 교육 20크레딧':'처음 제공되는 교육용 잔액입니다. 교육 데이터를 분석할 때 사용되며 월 상담량과 별개입니다.',
+ '최초 상담 테스트':'고객에게 공개하기 전에 관리자 화면에서 질문을 보내고 AI 답변을 확인합니다.',
+ '자주 쓰는 답변':'반복해서 쓰는 문구를 저장하고 직접 답장할 때 불러옵니다.',
+ '답변 자동완성':'상담 입력창에서 저장 문구와 이전 답변을 추천받아 작성 시간을 줄입니다.',
+ 'AI 답장 비서 (초안 3개)':'받은 메시지나 이메일을 붙여넣고 서로 다른 스타일의 답장 초안 3개를 받습니다.',
+ 'AI 상담원 1명':'기본 업체의 상담을 담당할 AI 상담원 한 명이 제공됩니다.',
+ '전용 링크·QR':'공개한 고객 채팅 링크와 QR을 공유하면 고객이 로그인 없이 문의할 수 있습니다.',
+ '비회원 상담':'상담창을 공개하면 고객은 별도의 CS AI 계정 없이 링크를 열고 문의할 수 있습니다.',
+ '상담 내역 열람':'고객과 주고받은 상담을 상담함에서 다시 확인합니다.',
+ 'AI 교육 (크레딧 차감)':'FAQ나 업무 지침을 분석한 뒤, 승인한 내용을 이후 답변에 활용합니다.',
+ '말투 설정':'AI가 고객에게 답할 때 사용할 말투와 응대 방식을 설정합니다.',
+ '업체명·로고':'채팅 상단에 표시할 업체 이름과 로고를 설정합니다.',
+ '공지·구매처 안내':'고객이 상담을 시작할 때 공지·안내 링크를 볼 수 있게 합니다.',
+ '미학습 질문 확인':'AI가 답변하지 못한 질문을 확인하고 다음 교육에 활용합니다.',
+ '관리자 직접 답변':'담당자가 상담함에서 고객에게 직접 답변합니다. 지원 여부는 연결 채널에 따라 다릅니다.',
+ '기본 자동·수동 설정':'자동 상담을 이용하거나 담당자가 직접 응대하도록 전환합니다.',
+};
+const addonWithoutFeature={
+ widget:'홈페이지 안에 상담 위젯을 띄울 수 없습니다.',
+ naver:'네이버 톡톡 문의를 통합 상담함에서 받을 수 없습니다.',
+ kakao:'카카오 채널의 AI 챗봇 문의를 통합 상담함에서 받을 수 없습니다.',
+ channels:'네이버·카카오 통합 옵션이 제공되지 않습니다. 채널별 옵션으로 구성할 수 있습니다.',
+ multilingual:'기본 한국어 상담이 제공되며, 문의 언어에 맞춘 자동 상담은 제공되지 않습니다.',
+ extra_agent:'기본 브랜드 상담원 1명만 제공됩니다.',
+ design:'기본 디자인을 사용하며 고급 스킨과 말풍선 설정을 적용할 수 없습니다.',
+ unbrand:'고객 채팅에 기본 CS AI 표시가 유지됩니다.',
+ custom_url:'기본으로 발급된 상담 주소를 사용합니다.',
+ domain:'서비스가 제공하는 주소로 고객 상담 페이지를 공유합니다.',
+ calendar:'자체 일정표에서 예약과 담당자를 관리할 수 없습니다.',
+ auto_booking:'AI가 고객 예약을 자동 확정할 수 없습니다.',
+ change_booking:'고객의 예약 변경·취소 요청을 이 기능으로 접수하고 처리할 수 없습니다.',
+ google_calendar:'예약을 Google Calendar와 연동할 수 없습니다.',
+ booking_alert:'예약 확정 등 주요 변동의 자동 알림이 제공되지 않습니다.',
+ crm:'고객 정보를 CRM에서 관리할 수 없습니다.',
+ quote:'AI 견적 요청을 별도 업무로 관리할 수 없습니다.',
+ tasks:'AI가 정리한 업무와 할 일을 별도 관리할 수 없습니다.',
+ leads:'상담에서 잠재 고객을 별도 분류할 수 없습니다.',
+ complaints:'불만 접수와 처리 상태를 별도 관리할 수 없습니다.',
+ stats:'기간별 상담량, 완료율, 미학습 질문을 고급 통계에서 볼 수 없습니다.',
+ export:'상담 기록을 엑셀 파일로 내려받을 수 없습니다.',
+ retention:'상담함에서 기본 조회 범위 안의 기록을 볼 수 있습니다.',
+ external_api:'외부 프로그램에서 API 키로 허용된 기능을 호출할 수 없습니다.',
+ push:'브라우저의 웹 푸시로 업무 알림을 받을 수 없습니다.',
+ email:'업무 알림을 이메일로 받을 수 없습니다.',
+ unknown_alert:'AI가 답하지 못한 문의에 대한 개별 알림이 제공되지 않습니다.',
+ new_alert:'새 상담에 대한 개별 알림이 제공되지 않습니다.',
+ report:'일간·주간 상담 리포트가 제공되지 않습니다.',
+ custom_integration:'외부 업무 시스템에 요청과 결과를 자동으로 연동할 수 없습니다.',
+};
+let addonHistoryPolicy=null;
+function addonDescriptionLines(addon){
+ const history=addon.id==='retention'?addonHistoryPolicy:null;
+ const days=value=>Number(value).toLocaleString('ko-KR');
+ const description=history?`이용 시 최근 ${days(history.extended_days)}일의 상담 기록을 조회할 수 있습니다.`:addonDescriptions[addon.id];
+ const without=history?`최근 ${days(history.base_days)}일의 상담 기록만 조회할 수 있습니다.`:addonWithoutFeature[addon.id];
+ const dependencies=addon.requires.map(id=>cfg.catalog.addons.find(item=>item.id===id)?.name||id);
+ return [
+  description,
+  without?'미이용 시 · '+without:'',
+  history&&!history.deletion_enabled?'표시된 기간은 상담함 조회 범위이며 기록은 자동 삭제되지 않습니다.':'',
+  dependencies.length?'필요한 기능: '+dependencies.join(', ')+'.':'',
+  !addon.local?'외부 권한이나 운영 검증이 필요한 기능입니다.':'',
+ ].filter(Boolean);
+}
+function addonDescription(addon){
+ return addonDescriptionLines(addon).join(' ');
+}
+function packageDescription(pack){
+ const names=pack.includes.map(id=>cfg.catalog.addons.find(item=>item.id===id)?.name||id);
+ return '포함 기능 '+names.join(', ')+'. 개별 기능과 중복 결제되지 않습니다. 준비 중인 기능은 별도 제공 조건을 따릅니다.';
+}
+function billingFeatureDetails(name,description){
+ return description?`<details class="billing-feature-details">
+  <summary aria-label="${e(name)} 설명 보기"><span>설명</span>${uiIcon('chevron-down')}</summary>
+  ${helperText(description)}
+ </details>`:'';
+}
+function namedBillingFeature(name,description){
+ return e(name)+billingFeatureDetails(name,description);
+}
+let billingRowBubble;
+function hideBillingRowBubble(){
+ billingRowBubble?.remove();
+ billingRowBubble=null;
+}
+document.addEventListener('pointerover',event=>{
+ if(event.pointerType!=='mouse'||event.sourceCapabilities?.firesTouchEvents||!matchMedia('(hover: hover) and (pointer: fine)').matches)return;
+ const row=event.target.closest('tr');
+ const description=row?.querySelector('.billing-feature-details:not([open]) > .ui-helper');
+ if(!description||row.contains(event.relatedTarget))return;
+ hideBillingRowBubble();
+ const bubble=document.createElement('div');
+ bubble.className='billing-row-bubble';
+ bubble.setAttribute('aria-hidden','true');
+ bubble.textContent=description.textContent;
+ document.body.append(bubble);
+ billingRowBubble=bubble;
+ const anchor=description.closest('th,td').getBoundingClientRect();
+ const bounds=bubble.getBoundingClientRect();
+ const left=Math.max(12,Math.min(anchor.left+12,document.documentElement.clientWidth-bounds.width-12));
+ const below=anchor.bottom+6;
+ const top=below+bounds.height+12<=innerHeight?below:Math.max(12,anchor.top-bounds.height-6);
+ bubble.style.left=left+'px';
+ bubble.style.top=top+'px';
+});
+document.addEventListener('pointerout',event=>{
+ if(!billingRowBubble)return;
+ const row=event.target.closest('tr');
+ if(row&&!row.contains(event.relatedTarget))hideBillingRowBubble();
+});
+document.addEventListener('pointerdown',hideBillingRowBubble);
+document.addEventListener('scroll',hideBillingRowBubble,true);
+document.addEventListener('keydown',event=>{if(event.key==='Escape')hideBillingRowBubble();});
+window.addEventListener('hashchange',hideBillingRowBubble);
+window.addEventListener('resize',hideBillingRowBubble);
+function updateCustomerWorkHelp(field){
+ $('#work-kind-help').textContent=customerFeatureDescriptions[field.value]||'';
+}
+function previewNotice(key,description){
  const action=key?`CSAISetup.add('${key}')`:"go('pricing')";
  const addon=key?cfg.catalog.addons.find(a=>a.id===key):null;
- return `<section class="card app-card paid-preview-notice" aria-label="미리보기 안내" data-paid-feature="${e(key||'')}"><div class="paid-preview-copy"><strong>${e(addon?.name||description)}</strong>${addon?`<span class="paid-preview-price">월 ${money(addon.price)}</span>`:''}</div>${actionGroup({keepSize:true},key?(detailsOnly?btn('상세 안내',`CSAISetup.preview('${key}')`):btn('설정 체험',`featureDraft('${key}')`)):'',btn(key?'구독 구성에 추가':'요금제 보기',action,'primary'))}</section>`;
+ const trial=Object.hasOwn(chatFeatureTrialNames,key)?btn(chatFeatureTrialNames[key],`openChatFeatureTrial('${key}')`):'';
+ const guide=addon?addonDescriptionLines(addon).map(text=>helperText(text)).join(''):'';
+ return `<section class="card app-card paid-preview-notice" aria-label="미리보기 안내" data-paid-feature="${e(key||'')}"><div class="paid-preview-copy"><strong>${e(addon?.name||description)}</strong>${addon?`<span class="paid-preview-price">월 ${money(addon.price)}</span>`:''}${guide}</div>${actionGroup({keepSize:true},trial||(key?btn('설정 체험',`featureDraft('${key}')`):''),btn(key?'구독 구성에 추가':'요금제 보기',action,'primary'))}</section>`;
 }
 function requirePreviewAccess(key){
  if(key?has(key):me.public_access)return true;
@@ -266,18 +561,22 @@ async function copyToClipboard(button){
 function sidebarGroups(){
  const groups=[
   ['사업 현황',[['dashboard','오늘의 사업 현황','layout-dashboard']]],
-  ['상담 관리',[['inbox','통합 상담함','messages-square'],['consultation-center','상담센터','headset'],['preview','채팅창 미리보기','message-circle'],['chat-page','고객 채팅 페이지','app-window'],['setup','시작 및 교육 개선','clipboard-check'],['reply-assistant','답장 비서','reply'],['education','AI 교육시키기','graduation-cap'],['agents','AI 상담원 관리','bot'],['stats','상담 통계','chart-no-axes-combined'],['reports','일간·주간 리포트','file-chart']]],
+  ['상담 관리',[['inbox','통합 상담함','messages-square'],['consultation-center','상담센터','headset'],['preview','채팅창 미리보기','message-circle'],['test','AI 상담 테스트','messages-square'],['chat-page','고객 채팅 페이지','app-window'],['setup','시작 및 교육 개선','clipboard-check'],['reply-assistant','답장 비서','reply'],['education','AI 교육시키기','graduation-cap'],['agents','AI 상담원 관리','bot'],['stats','상담 통계','chart-no-axes-combined'],['reports','일간·주간 리포트','file-chart']]],
   ['업무 관리',[['calendar','일정표 보기','calendar-days'],['customers','고객·업무 관리','contact-badge'],['commerce','온라인 판매 관리','shopping-bag'],['team','직원 관리','users-round'],['staff-desk','직원 상담함','staff-message']]],
-  ['서비스 관리',[['channels','외부 채널 연동','plug'],['developer','개발자 센터','code-xml'],['alerts','알림','bell'],['settings','설정','settings'],['pricing','요금제 및 결제','wallet'],['features','전체 기능','list'],['service-plan','서비스 자료실','book-open'],['credits','교육 크레딧','coins'],['addons','추가 기능','puzzle'],['orders','주문·구독 내역','receipt'],['allinone','올인원 패키지','package']]]
+  ['서비스 관리',[['channels','외부 채널 연동','plug'],['developer','개발자 센터','code-xml'],['alerts','알림','bell'],['settings','설정','settings'],['pricing','요금제 및 결제','wallet'],['features','전체 기능','list'],['service-plan','서비스 자료실','book-open'],['credits','사용량·크레딧','coins'],['addons','추가 기능','puzzle'],['orders','주문·구독 내역','receipt'],['allinone','올인원 패키지','package']]]
  ];
+ if(cfg?.special_catalog)groups[3][1].push(['special-preview','SPECIAL 패키지','list']);
  if(me.operator)groups.push(['운영자 전용',[['invites','초청 및 체험 관리','ticket'],['costs','AI 사용량 및 원가','chart-pie']]]);
  return groups;
 }
+const normalizeMenuRoute=id=>id;
 const sidebarOrderKey=()=> 'csai-sidebar-order:'+me.slug;
 function orderedSidebarGroups(){
  let saved=[];
  try{const order=JSON.parse(localStorage.getItem(sidebarOrderKey()));if(Array.isArray(order))saved=order;}catch{}
- const rank=new Map(saved.filter(id=>typeof id==='string').map((id,i)=>[id,i]));
+ const order=[...new Set(saved.filter(id=>typeof id==='string').map(normalizeMenuRoute))];
+ if(order.includes('preview')&&!order.includes('test'))order.splice(order.indexOf('preview')+1,0,'test');
+ const rank=new Map(order.map((id,i)=>[id,i]));
  return sidebarGroups().map(([title,items])=>[title,items.sort(([a],[b])=>(rank.get(a)??Infinity)-(rank.get(b)??Infinity))]);
 }
 function sidebarNavItems(){
@@ -371,14 +670,14 @@ function serviceNoticePage(){
  return pageTop('공지사항 및 업데이트','서비스 안내와 변경 사항을 확인하세요.')+card('서비스 소식',`<div class="ui-tabs calendar-status-filters" role="group" aria-label="소식 유형">${[['all','전체'],['notice','공지사항'],['update','업데이트'],['urgent','긴급사항']].map(([key,label])=>`<button type="button" aria-pressed="${serviceNoticeFilter===key}" onclick="filterServiceNotices('${key}')">${label}</button>`).join('')}</div><div class="service-notice-list">${items.map(n=>`<details class="service-notice-item" ${serviceNoticeOpen===n.id?'open':''}><summary><span class="service-notice-kind-label">${e(serviceNoticeLabels[n.kind])}</span><strong>${e(n.title)}</strong><time datetime="${e(n.date)}">${e(n.date)}</time></summary><p>${e(n.body)}</p></details>`).join('')||emptyState(serviceNoticeFilter==='urgent'?'등록된 긴급사항이 없습니다.':'등록된 소식이 없습니다.')}</div>`);
 }
 function quickNavOptions(){
- const short={dashboard:'홈',inbox:'상담함','consultation-center':'상담',preview:'채팅 미리보기','chat-page':'채팅 페이지',stats:'상담 통계',reports:'리포트',setup:'시작 설정','reply-assistant':'답장 비서',education:'AI 교육',agents:'상담원',calendar:'일정',customers:'고객 관리',commerce:'판매 관리',team:'직원 관리','staff-desk':'직원 상담',channels:'채널 연동',developer:'개발자',alerts:'알림',settings:'설정',pricing:'요금제',features:'전체 기능','service-plan':'자료실',credits:'크레딧',addons:'추가 기능',orders:'주문 내역',allinone:'올인원',invites:'초청 관리',costs:'원가 통계'};
+ const short={dashboard:'홈',inbox:'상담함','consultation-center':'상담',preview:'채팅 미리보기',stats:'상담 통계',reports:'리포트',setup:'시작 설정','reply-assistant':'답장 비서',education:'AI 교육',agents:'상담원',calendar:'일정',customers:'고객 관리',commerce:'판매 관리',team:'직원 관리','staff-desk':'직원 상담',channels:'채널 연동',developer:'개발자',alerts:'알림',settings:'설정',pricing:'요금제',features:'전체 기능','service-plan':'자료실',credits:'크레딧',addons:'추가 기능',orders:'주문 내역',allinone:'올인원',invites:'초청 관리',costs:'원가 통계'};
  return sidebarGroups().flatMap(([,items])=>items).map(([id,name,icon])=>[id,short[id]||name,icon]);
 }
 function quickNavKey(){return 'csai-mobile-quick-nav:'+me.slug;}
 function quickNavDefaults(){return ['dashboard','consultation-center','education','calendar','alerts'];}
 function quickNavSelection(){
  const valid=new Set(quickNavOptions().map(([id])=>id));
- try{const saved=JSON.parse(localStorage.getItem(quickNavKey()));if(Array.isArray(saved)){const ids=[...new Set(saved.filter(id=>valid.has(id)))].slice(0,5);if(ids.length>=3)return ids;}}catch{}
+ try{const saved=JSON.parse(localStorage.getItem(quickNavKey()));if(Array.isArray(saved)){const ids=[...new Set(saved.map(normalizeMenuRoute).filter(id=>valid.has(id)))].slice(0,5);if(ids.length>=3)return ids;if(saved.includes('chat-page'))return [...new Set([...ids,...quickNavDefaults()])].slice(0,3);}}catch{}
  return quickNavDefaults();
 }
 function mobileQuickNav(){
@@ -455,7 +754,7 @@ function shell(body){
  const demoSelector=me.demo_view?`<div class="demo-view-select"><label for="demo-view">로컬 화면 비교</label><select id="demo-view" onchange="switchDemoView(this.value)">${me.demo_view==='legacy'?'<option value="legacy" selected>기존 로컬 계정</option>':''}<option value="free" ${me.demo_view==='free'?'selected':''}>일반 무료 가입</option><option value="subscriber" ${me.demo_view==='subscriber'?'selected':''}>LITE 유료 구독 예시</option><option value="subscriber_agent" ${me.demo_view==='subscriber_agent'?'selected':''}>LITE + 추가 브랜드 상담원 예시</option><option value="developer" ${me.demo_view==='developer'?'selected':''}>개발 검수 · 기능 미리보기</option></select><small>기본 진입은 일반 무료 가입입니다. 개발 검수에서는 기능 체험과 가격 안내가 함께 표시됩니다 · 실제 결제 없음</small></div>`:'';
  return `<div class="layout" data-route="${e(route)}"><aside class="app-sidebar"><div class="brand sidebar-brand">${wordmark}<button type="button" class="mobile-toggle" onclick="this.closest('aside').classList.toggle('open')" aria-label="메뉴 열기">${uiIcon('menu')}</button></div>${serviceNoticeStrip()}<div class="sidebar-tenant"><strong>${e(me.settings.brand)}</strong><small>${me.demo_view==='developer'?'개발 검수 · 판매 요금제 아님':me.demo_view==='subscriber_agent'?'LITE · 추가 브랜드 상담원 이용 중':me.operator?'운영자 계정':me.trial?'초청 체험':e(me.plan.toUpperCase()+' 요금제')}</small></div>${demoSelector}<nav aria-label="관리 메뉴"><button type="button" class="menu-order-button" onclick="editMenuOrder()">${uiIcon('list')}<span>메뉴 순서 변경</span></button><button type="button" class="menu-order-button" onclick="editQuickNav()">${uiIcon('settings')}<span>퀵바 메뉴 변경</span></button><div class="sidebar-nav-items">${sidebarNavItems()}</div></nav><div class="sidebar-bottom"><div class="usage-label"><span>남은 상담</span><b>${me.remaining.toLocaleString()}회</b></div>${progress}<div class="usage-label"><span>교육 크레딧</span><b>${me.credits.toLocaleString()} C</b></div>${me.trial?`<p class="sidebar-trial">예약 체험 ${me.trial.bookings_remaining}건 남음</p>`:''}<button type="button" class="usage-link" onclick="go('pricing')">${uiIcon('wallet')} 이용량 및 요금제</button><button type="button" class="sidebar-logout ui-button tertiary" onclick="logout()">${uiIcon('log-out')} 로그아웃</button></div></aside><main><div class="mobile-service-notice">${serviceNoticeStrip()}</div>${cfg.demo?'<div class="demo-note">개발 환경 · 실제 결제 없음 · '+(cfg.ai_connected?'실제 AI API 연결됨':'AI 응답은 로컬 규칙 기반 데모')+'</div>':''}${body}</main>${mobileQuickNav()}</div>`
 }
-function home(){return `<div class="hero"><div class="hero-inner"><div class="brand"><span class="landing-wordmark" role="img" aria-label="CS AI"><b aria-hidden="true"><i>C</i><i>S</i></b> <span aria-hidden="true"><i>A</i><i>I</i></span></span> <span class="brand-subtitle" aria-label="나의 클론 상담사"><span class="brand-typed" aria-hidden="true">나의 클론 상담사</span></span></div><span class="tag">AI 고객 상담 매니저</span><h1>나처럼 상담하는 AI</h1><p class="muted" style="font-size:15px;line-height:1.8;margin:0 0 30px">직접 교육하고, 링크 하나로 시작하세요.<br>당신의 고객 상담을 대신합니다.</p><div class="stack"><button class="google auth-button" onclick="google()"><img src="/assets/google-g.svg" alt=""><span>Google로 시작하기</span></button><button class="naver auth-button" onclick="modal('준비 중','<p>네이버 로그인은 준비 중입니다.</p>')"><img src="/assets/naver-n.svg" alt=""><span>네이버로 시작하기</span></button><button class="kakao auth-button" onclick="modal('준비 중','<p>카카오 로그인은 준비 중입니다.</p>')"><img src="/assets/kakao-talk.svg" alt=""><span>카카오로 시작하기</span></button>${localFreePreviewAvailable()?'<a class="ui-button secondary" href="/auth/demo">무료 가입자 화면 검수 (로컬)</a>':''}</div><p class="muted" style="margin-top:24px">개발 환경 · 운영 약관 및 개인정보처리방침은 출시 전 확정</p></div></div>${landingAudience()}${landingBenefits()}${landingUnification()}${landingOwnerLetter()}`}
+function home(){return `<div class="hero"><div class="hero-inner"><div class="brand"><span class="landing-wordmark" role="img" aria-label="CS AI"><b aria-hidden="true"><i>C</i><i>S</i></b> <span aria-hidden="true"><i>A</i><i>I</i></span></span> <span class="brand-subtitle" aria-label="나의 클론 상담사"><span class="brand-typed" aria-hidden="true">나의 클론 상담사</span></span></div><span class="tag">AI 고객 상담 매니저</span><h1>나처럼 상담하는 AI</h1><p class="muted" style="font-size:15px;line-height:1.8;margin:0 0 30px">직접 교육하고, 링크 하나로 시작하세요.<br>당신의 고객 상담을 대신합니다.</p><div class="stack"><button class="google auth-button" onclick="google()"><img src="/assets/google-g.svg" alt=""><span>Google로 시작하기</span></button><button class="naver auth-button" onclick="startNaverLogin()"><img src="/assets/naver-n.svg" alt=""><span>네이버로 시작하기</span></button><button class="kakao auth-button" onclick="startKakaoLogin()"><img src="/assets/kakao-talk.svg" alt=""><span>카카오로 시작하기</span></button>${localFreePreviewAvailable()?'<a class="ui-button secondary" href="/auth/demo">무료 가입자 화면 검수 (로컬)</a>':''}</div><p class="muted" style="margin-top:24px">개발 환경 · 운영 약관 및 개인정보처리방침은 출시 전 확정</p></div></div>${landingAudience()}${landingBenefits()}${landingUnification()}${landingOwnerLetter()}`}
 
 function landingAudience(){
  return `<section class="landing-audience" aria-labelledby="landing-audience-title"><div class="landing-audience-inner"><p class="landing-benefits-kicker">BUILT FOR YOU</p><h2 id="landing-audience-title"><span>프리랜서를 위한.</span><span>자영업자를 위한.</span><span>온라인 사업자를 위한.</span></h2><p class="landing-audience-copy">혼자 일해도, 혼자 상담할 필요는 없으니까.</p></div></section>`
@@ -469,6 +768,16 @@ function google(){
  if(cfg.google_configured){if(inboxDesk())sessionStorage.setItem('csai-desk-return','1');location.href='/auth/google';return;}
  const localDemo=localFreePreviewAvailable();
  modal('Google 로그인 연결 필요',helperText(localDemo?'로컬 .env에 Google OAuth 설정이 필요합니다. 실제 Google 로그인과 별개로 개발용 계정에서 화면을 검수할 수 있습니다.':'Google 로그인 연결 설정이 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.')+(localDemo?'<p><a class="ui-button secondary" href="/auth/demo">로컬 테스트 계정으로 시작</a></p>':''));
+}
+function startNaverLogin(){
+ if(!cfg.naver_configured){modal('네이버 로그인 설정 필요',helperText('네이버 로그인 연동에 필요한 환경변수가 설정되지 않았습니다.'));return;}
+ if(inboxDesk())sessionStorage.setItem('csai-desk-return','1');
+ location.href='/auth/naver';
+}
+function startKakaoLogin(){
+ if(!cfg.kakao_configured){modal('카카오 로그인 설정 필요',helperText('카카오 로그인 연동에 필요한 환경변수가 설정되지 않았습니다.'));return;}
+ if(inboxDesk())sessionStorage.setItem('csai-desk-return','1');
+ location.href='/auth/kakao';
 }
 async function logout(){await act(async()=>{const id=localStorage.getItem('csai-push-id');if(id){await api('/api/push/'+enc(id),undefined,'DELETE');const reg=await navigator.serviceWorker?.getRegistration('/');const sub=await reg?.pushManager.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem('csai-push-id')}await api('/api/logout',{});location.replace('/')})}
 function profileAvailable(s){const p=s.chat_profile||{};return !!(p.title||p.message||p.photo||p.links?.length||p.contacts?.length)}
@@ -533,40 +842,72 @@ function openChatProfile(){
   modal('업체 프로필',profileMarkup(activeChatProfile,{page:true}),{className:'chat-profile-modal'});
 }
 
-const chatDesignDefaults={theme:'dark',color:'#3182F6',density:'normal',bubble_radius:'rounded'};
+const chatDesignDefaults={theme:'dark',color:'#3182F6',background_color:'',density:'normal',bubble_radius:'rounded'};
 const chatDesignChoices={
- theme:[['dark','기본'],['toss','토스형'],['messenger','메신저형'],['premium','프리미엄형']],
+ theme:[['dark','기본'],['toss','미니멀'],['messenger','메신저'],['honey','허니톡'],['premium','프리미엄']],
  density:[['normal','기본'],['compact','촘촘하게'],['roomy','여유롭게']],
  bubble_radius:[['rounded','둥글게'],['square','각지게']],
 };
+function chatSkinPicker(id,theme,onChange=''){
+ return `<fieldset id="${id}" class="ui-fieldset chat-skin-picker"><legend>채팅 스킨</legend>
+  <div class="chat-skin-options">${chatDesignChoices.theme.map(([value,name])=>
+   `<label class="ui-check"><input class="ui-choice" type="radio" name="${id}" value="${value}" ${value===theme?'checked':''}${onChange?` onchange="${e(onChange)}"`:''}> <span>${e(name)}</span></label>`
+  ).join('')}</div>
+ </fieldset>`;
+}
+function selectedChatSkin(id){return $('#'+id+' input:checked')?.value||chatDesignDefaults.theme;}
 function chatDesign(settings){
  const design={...chatDesignDefaults};
  for(const [key,options] of Object.entries(chatDesignChoices)){
   if(options.some(([value])=>value===settings[key]))design[key]=settings[key];
  }
- if(/^#[0-9a-f]{6}$/i.test(settings.color))design.color=settings.color.toUpperCase();
+ for(const key of ['color','background_color']){
+  if(/^#[0-9a-f]{6}$/i.test(settings[key]))design[key]=settings[key].toUpperCase();
+ }
  return design;
 }
-function chatDesignClasses({theme,density,bubble_radius}){
- return [`theme-${theme}`,`density-${density}`,`radius-${bubble_radius}`];
+function chatDesignClasses({theme,density,bubble_radius,background_color}){
+ const classes=[`theme-${theme}`,`density-${density}`,`radius-${bubble_radius}`];
+ if(background_color)classes.push('has-chat-background');
+ return classes;
 }
+function chatBackgroundInk(color){
+ const channels=color.slice(1).match(/../g).map(hex=>parseInt(hex,16)/255);
+ const luminance=channels.map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+ return luminance>.179?'#000':'#fff';
+}
+function chatDesignStyle(design){
+ const background=design.background_color;
+ return '--chat-color:'+design.color+(background?';--chat-background:'+background+';--chat-background-ink:'+chatBackgroundInk(background):'');
+}
+function chatBackgroundPicker(id,value,{live=false}={}){
+ const custom=!!value;
+ const color=colorField(id,'채팅 배경색',value||'#F7F9FC')
+  .replace(' oninput="updateColorField(this)"',` ${custom?'':'disabled '}oninput="updateColorField(this)${live?';previewChatDesign()':''}"`);
+ const toggle=`const color=document.getElementById('${id}');color.disabled=!this.checked;${live?'previewChatDesign()':''}`;
+ return stack(checkbox(id+'-enabled','채팅 배경색 직접 지정',{checked:custom,onchange:toggle})+
+  color+helperText('끄면 선택한 스킨의 기본 배경을 사용합니다.'),{gap:'compact'});
+}
+function chatBackgroundValue(id){return checked(id+'-enabled')?val(id):'';}
 function chatBrandName(brand,wave){
  return `<strong class="chat-brand-name${wave!==false?' has-name-wave':''}">${e(brand)}<span class="chat-brand-echo" aria-hidden="true" data-name="${e(brand)}"></span></strong>`;
 }
 function publicChatClass(){return 'public '+(location.pathname.startsWith('/widget/')?'public-chat-widget':'public-chat-page')}
+function chatBrandingLabel(unbrand){return unbrand?'AI 상담':'AI 상담원이 응대하고 있습니다.';}
 function phone(s,test=false,preview=false){
  activeChatProfile=s;
  const design=chatDesign(s);
  const avatar=s.logo&&s.logo.startsWith('data:image/png;base64,')?`<img src="${e(s.logo)}" alt="업체 로고">`:'<span>CS</span>';
  const suggestions=['가격 안내','예약 문의','위치 안내','예약 취소'].map(x=>`<button type="button" onclick="quickChat('${x}')">${x}</button>`).join('');
- return `<section class="phone ${chatDesignClasses(design).join(' ')} ${publicMode?'':'is-resizable'}" style="--chat-color:${design.color}" aria-label="${e(s.brand)} 채팅창">
+ return `<section class="phone ${chatDesignClasses(design).join(' ')} ${publicMode?'':'is-resizable'}" style="${chatDesignStyle(design)}" aria-label="${e(s.brand)} 채팅창">
   <header class="phone-head"><div class="avatar">${avatar}</div><div class="phone-identity">${chatBrandName(s.brand,s.brand_name_wave)}<div class="chat-online"><span></span> 24시간 상담 가능${test?' · 관리자 테스트':''}</div></div>${profileAvailable(s)?btn('프로필','openChatProfile()','chat-profile-open'):''} </header>
   ${chatNoticeMarkup(s)}
   <div class="messages" id="messages" role="log" aria-live="polite">${welcomeMarkup(s)}${chatMessages.map(m=>photoBubble(m,'customer')).join('')}</div>
   <div class="chat-bottom"><div class="chat-suggestions" aria-label="추천 질문">${suggestions}</div>
    <div class="mention-wrap"><div id="mention-picker" class="mention-picker" role="listbox" aria-label="상담 주제 선택" hidden></div><form class="compose" onsubmit="event.preventDefault();sendChat()"><div class="compose-controls"><textarea id="msg" rows="1" maxlength="2000" placeholder="메시지 입력 · @ 주제 선택" aria-label="메시지 입력" aria-controls="mention-picker" aria-autocomplete="list" oninput="resizeCompose(this);if(!event.isComposing)updateMentionPicker(this)" oncompositionend="updateMentionPicker(this)" onclick="updateMentionPicker(this)" onblur="closeMentionPicker(this)" onkeydown="if(handleMentionKey(event))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();sendChat()}"></textarea><button class="primary" id="send" type="submit" aria-label="전송">${uiIcon('send-horizontal')}</button></div><div class="compose-meta"></div></form></div>
    ${publicMode?`<details class="customer-chat-tools"><summary>상담 도구</summary><div class="chat-actions ui-actions ui-actions-keep-size">${btn('사장님께 알리기','requestStaffHandoff()')}${btn('AI 답변 오류 신고','reportCustomerAnswer()')}${btn('상담 마치기·평가','rateConsultation()')}${btn('이 기기에서 상담 이어가기','rememberChatDevice()')}${btn('새 상담','newPublicChat()')}${s.calendar?btn('내 예약 확인','customerBookings()'):''}${s.requests?.length?btn('업무 요청','customerRequest()'):''}${s.commerce?btn('상품·주문 문의','commerceCustomerModal()')+btn('인증 주문·배송 조회','customerOrderAccess()'):''}${s.photos?btn('사진 첨부',"photoUploadModal('customer')"):''}${s.files?btn('영상·파일 첨부',"photoUploadModal('customer','file')"):''}${s.web_calls?btn('음성·영상통화','chooseWebCall()'):''}</div></details>`:''}
-   <div class="phone-foot">${s.unbrand?'AI 상담':'AI 상담원이 응대하고 있습니다.'}${cfg.demo?' · 로컬 검증용':''}${publicMode?'':'<span class="resize-note"> · 오른쪽 아래 모서리를 끌어 크기 조절</span>'}</div>
+   <div class="phone-foot">${chatBrandingLabel(s.unbrand)}${cfg.demo?' · 로컬 검증용':''}${publicMode?'':'<span class="resize-note"> · 오른쪽 아래 모서리를 끌어 크기 조절</span>'}</div>
   </div></section>`
 }
 function resizeCompose(field){field.style.height='auto';field.style.height=Math.min(field.scrollHeight,100)+'px'}
@@ -648,7 +989,7 @@ let previewAgent='',brandEditor='',inboxAgent='all',selectedBrandCount=1;
 async function getChatSession(){if(chatSession)return chatSession;let saved=publicMode?sessionStorage.getItem('csai-session-'+slug):null;if(saved){try{chatMessages=await api('/api/session/'+enc(saved)+'/messages');chatSession=saved;return saved}catch{sessionStorage.removeItem('csai-session-'+slug)}}let s=await api('/api/session',publicMode?{slug,source:location.pathname.startsWith('/widget/')?'widget':'link'}:{test:true,agent:previewAgent});chatSession=s.token;if(publicMode)sessionStorage.setItem('csai-session-'+slug,chatSession);return chatSession}
 let sending=false;
 const motionDots='<span class="motion-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-function pendingChat(){let area=$('#messages');if(!area)return null;let node=document.createElement('div');node.className='chat-pending';node.setAttribute('role','status');node.innerHTML=motionDots+'<span class="chat-thinking-label">생각 중</span>';area.append(node);area.scrollTop=area.scrollHeight;return node;}
+function pendingChat(){let area=$('#messages');if(!area)return null;let node=document.createElement('div');node.className='chat-pending';node.setAttribute('role','status');node.innerHTML=motionDots+'<span class="chat-thinking-label">입력 중</span>';area.append(node);area.scrollTop=area.scrollHeight;return node;}
 async function streamReply(node,body){
   if(!node?.isConnected)return;
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){node.outerHTML=bubble('assistant',body,true);return}
@@ -705,6 +1046,24 @@ function tiltQrTicket(button,event){
  button.style.setProperty('--qr-x',((0.5-(event.clientY-rect.top)/rect.height)*12)+'deg');
  button.style.setProperty('--qr-y',(((event.clientX-rect.left)/rect.width-0.5)*16)+'deg');
 }
+async function changePreviewVisibility(button, enabled) {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  const label = button.textContent;
+  button.textContent = '저장 중…';
+  try {
+    await api('/api/settings', {enabled}, 'PATCH');
+    await refresh();
+    await render();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+    button.textContent = label;
+  }
+}
 async function preview(test=false){
  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(brand=>brand.available):[];
  const brand=brands.find(item=>item.id===previewAgent);
@@ -721,7 +1080,7 @@ async function preview(test=false){
   !me.public_access?'유료 구독 후 공개 채팅 및 QR을 사용할 수 있습니다.':
   enabled?'고객은 전용 링크와 QR코드로 상담할 수 있습니다.':'공개로 전환하면 고객이 전용 링크와 QR코드로 상담할 수 있습니다.';
  const publicAction=brand?btn('브랜드 설정',`brandEditor='${brand.id}';go('agents')`):me.public_access?
-  btn(enabled?'비공개로 전환':'공개로 전환',"act(async()=>{await api('/api/settings',{enabled:!me.enabled},'PATCH');await refresh();render()})",'primary'):
+  btn(enabled?'비공개로 전환':'공개로 전환',`changePreviewVisibility(this,${!enabled})`,'primary'):
   btn('요금제 보기',"go('pricing')");
  const openAction=canOpen?`<a class="ui-button primary" href="${e(link)}" target="_blank" rel="noopener noreferrer">고객 채팅창 열기</a>`:'';
  const localAction=localLinkTest&&(!canOpen||!has('custom_url'))?btn('현재 계정으로 공개 링크 테스트','enableLocalPublicLinkTest()','secondary'):'';
@@ -731,10 +1090,11 @@ async function preview(test=false){
   </button>
   ${tooltip('preview-qr-tip','상담 링크 QR을 PNG 이미지로 저장합니다.','<a href="/api/qr" download="csai-qr.png" aria-describedby="preview-qr-tip">QR 저장</a>')}
  </div>`:'';
+ const aliasTrial=!brand&&!has('custom_url')?btn('지정 URL 체험',"openChatFeatureTrial('custom_url')"):'';
  const linkControls=`<div class="ui-section ui-stack">
   <div class="preview-heading"><h3>${brand?'브랜드 전용 상담 링크':'전용 상담 링크'}</h3>${statusBadge(status,enabled?'success':'neutral')}</div>
   <div class="preview-link"><input id="public-link" aria-label="전용 상담 링크" readonly value="${e(link)}">${canOpen?copyButton('링크 복사','public-link'):''}</div>
-  ${splitContent(stack(helperText(publicNotice)+actionGroup(publicAction,openAction,localAction)+(localAction?helperText('로컬 전용 · 현재 프로필 유지 · 모의 구독 및 지정 URL 권한 적용 · 실제 결제 없음'):'')),qr)}
+  ${splitContent(stack(helperText(publicNotice)+actionGroup(publicAction,openAction,aliasTrial,localAction)+(localAction?helperText('로컬 전용 · 현재 프로필 유지 · 모의 구독 및 지정 URL 권한 적용 · 실제 결제 없음'):'')),qr)}
  </div>`;
  const localTest=!brand&&cfg.demo&&!cfg.shared_test&&me.sandbox_allowed&&!me.operator&&me.plan==='free';
  const previewLinks=[
@@ -752,7 +1112,7 @@ async function preview(test=false){
   <p class="muted">테스트와 실고객 상담은 동일한 사용량으로 차감됩니다.</p>
   ${localTest?`<p class="muted">여러 대화를 확인하려면 유료 구독 예시로 전환하세요. 실제 결제는 없습니다.</p><div class="ui-actions">${btn('로컬 상담 계속 테스트','enableLocalChatTesting()')}</div>`:''}
  </div>`;
- return pageTop(test?'AI 상담 테스트':'채팅창 미리보기',test?(cfg.demo&&!cfg.ai_connected?'AI API 미연결 · 로컬 규칙 기반 응답으로 테스트합니다.':'상담 답변은 사용량에서 차감됩니다.'):'고객은 로그인 없이 상담합니다.')+
+ return pageTop(test?'AI 상담 테스트':'채팅창 미리보기',test?(cfg.demo&&!cfg.ai_connected?'AI API 미연결 · 로컬 규칙 기반 응답으로 테스트합니다.':'고객처럼 질문해 상담원의 답변을 확인하세요. 답변은 상담 사용량에서 차감됩니다.'):'고객에게 보이는 채팅창과 공개 설정을 확인하세요. 고객은 로그인 없이 상담합니다.')+
   `<div class="preview-brand">${brandSelect('preview-brand',brands,previewAgent,'choosePreviewBrand(this.value)')}</div>
   <div class="preview-workspace">
    <div class="preview-stage preview-mode-page" data-preview-mode="page"><div class="preview-controls"><div class="preview-mode-switch" aria-label="미리보기 유형"><button type="button" aria-pressed="true" onclick="setPreviewMode('page')">페이지형</button><button type="button" aria-pressed="false" onclick="setPreviewMode('widget')">위젯형</button></div><button type="button" class="preview-expand-button" aria-label="전체 화면 미리보기" aria-expanded="false" title="전체 화면 미리보기" onclick="togglePreviewFull()">${workspaceControlIcon('expand')}</button></div>${phone(settings,test,!test)}</div>
@@ -772,13 +1132,21 @@ function choosePreviewBrand(id){if(sending){toast('답변 완료 후 브랜드�
 async function enableLocalPublicLinkTest(){if(!cfg.demo||cfg.shared_test||!me.sample_tools||!me.sandbox_allowed)return;if(!confirm('현재 로컬 계정의 프로필을 유지하고 공개 상담 및 지정 URL을 모의 활성화할까요? 실제 결제는 없습니다. 무료 가입 화면으로 다시 전환하면 권한이 초기화됩니다.'))return;await act(async()=>{await api('/api/demo/billing',{plan:me.plan==='free'?'lite':me.plan,addons:[...new Set([...(me.addons||[]),'custom_url'])]});await api('/api/settings',{enabled:true},'PATCH');await refresh();await render();toast('로컬 공개 상담 및 지정 URL 테스트가 활성화되었습니다.');});}
 async function enableLocalChatTesting(){await act(async()=>{if(me.demo_view==='free')await api('/api/demo/view',{mode:'subscriber'});else await api('/api/demo/billing',{plan:'lite',addons:[]});chatSession=null;chatMessages=[];await refresh();await render();toast('유료 구독 예시로 전환했습니다. 실제 결제는 없습니다.')})}
 let memoryTransfer=null;let educationAgent='',trainingChat=[],educationMethod='direct',educationDraft=null,educationBusy=false;
-const educationMethods=[['direct','직접 교육','대화·업무 지침 입력','messages-square'],['file','파일 교육','PDF·문서·이미지','list'],['website','웹사이트 교육','공개 홈페이지 URL','external-link'],['conversation','상담 내역 교육','실제 고객 상담 대화','messages-square'],['faq','모범 답변 교육','질문과 원하는 답변','list'],['memory','외부 AI 기억 이전','ChatGPT 대화 이전','receipt']];
+const educationMethods=[
+ ['direct','직접 교육','말투와 업무 지침 입력','messages-square'],
+ ['faq','모범 답변','자주 묻는 질문과 정답 등록','message-circle'],
+ ['conversation','상담 기록 붙여넣기','기존 고객·담당자 대화 활용','list'],
+ ['file','파일 교육','PDF·문서·이미지','list'],
+ ['website','웹사이트 교육','공개 홈페이지 URL','external-link'],
+ ['memory','외부 AI 기억 이전','ChatGPT 내보내기 파일','receipt'],
+];
 function educationCards(){return '<nav class="education-methods" aria-label="교육 방식">'+educationMethods.map(([id,name,desc,icon])=>`<button type="button" data-education-method="${id}" aria-pressed="${educationMethod===id}" onclick="selectEducationMethod('${id}')">${uiIcon(icon)}<span class="education-method-copy"><strong>${e(name)}</strong><small>${e(desc)}</small></span></button>`).join('')+'</nav>'}
 function selectEducationMethod(method){
  if(!educationMethods.some(x=>x[0]===method))return;
  educationMethod=method;
  document.querySelectorAll('[data-education-method]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.educationMethod===method)));
  document.querySelectorAll('[data-education-panel]').forEach(el=>{el.hidden=!el.dataset.educationPanel.split(' ').includes(method)});
+ syncEducationEstimateButton();
  if(method==='conversation'){const panel=$('#education-workspace .training-attachments');if(panel)panel.open=true;}
  if(method==='faq'){const panel=$('#education-workspace .training-more');if(panel)panel.open=true;}
 }
@@ -803,7 +1171,28 @@ function restoreEducationDraft(){
   root.querySelectorAll('.training-attachments,.training-more').forEach((el,i)=>{if(d.open[i]!==undefined)el.open=d.open[i];});
  }
  selectEducationMethod(educationMethod);
- renderEducationQuote();
+ syncEducationEstimateButton();
+ if(educationToneGuidePending)openEducationToneGuide();
+ restoreEducationFocus();
+}
+let educationToneGuidePending=false;
+const educationToneGuideTitle='ChatGPT 활용하기';
+const educationBusinessPrompt='내가 제공한 정보 중 확인 가능한 사업체 정보, 상품·가격, 업무 흐름, 운영 정책, 고민과 해결 방향, 고객 응대 원칙을 정리해줘. 확정 사실과 아이디어를 구분하고 모르는 내용은 추측하지 마. 개인정보, 계정 비밀번호, API 키와 불필요한 개인 대화는 제외해줘.';
+function openEducationToneGuide(fromQuality=false){
+ if(educationBusy||sending)return;
+ const details=$('.education-tone-guide');
+ if(route!=='education'||!details){
+  educationToneGuidePending=true;
+  if(fromQuality)qualityGo('education');
+  else go('education');
+  return;
+ }
+ educationToneGuidePending=false;
+ selectEducationMethod('direct');
+ details.open=true;
+ const summary=details.querySelector('summary');
+ summary.scrollIntoView({block:'nearest'});
+ summary.focus({preventScroll:true});
 }
 function memoryResume(){
  if(memoryTransfer?.agent!==educationAgent)return '';
@@ -814,7 +1203,7 @@ function memoryResume(){
 function memoryImportCard(){
  const guide=accordion('사업 정보만 간단히 가져오는 방법',stack(
   helperText('ChatGPT에서 아래 문구로 사업 정보 문서를 만든 뒤 직접 교육에 붙여넣거나 TXT로 등록하세요. 원본 대화 이전과 별개이며, CSAI에서 교육 분석을 시작하면 일반 교육 크레딧이 차감됩니다.')+
-  '<textarea readonly aria-label="사업 정보 정리 요청 문구">내가 제공한 정보 중 확인 가능한 사업체 정보, 상품·가격, 업무 흐름, 운영 정책, 고민과 해결 방향, 고객 응대 원칙을 정리해줘. 확정 사실과 아이디어를 구분하고 모르는 내용은 추측하지 마. 개인정보, 계정 비밀번호, API 키와 불필요한 개인 대화는 제외해줘.</textarea>'
+  `<textarea readonly aria-label="사업 정보 정리 요청 문구">${e(educationBusinessPrompt)}</textarea>`
  ));
  const upload=fileUpload('memory-file',{
   accept:'.zip,.json',multiple:true,required:true,title:'ChatGPT ZIP 또는 대화 JSON',
@@ -827,12 +1216,12 @@ function memoryImportCard(){
  const form=`<form onsubmit="event.preventDefault();previewMemoryImport(this)">
   ${stack(
    section('memory-upload-heading','대화 파일 등록',stack(upload+limits))+
-   section('memory-range-heading','이전할 대화 기간',stack(memoryRangePicker()+dateRangePicker('memory',{named:true})),'기간을 입력하면 해당 범위의 대화만 확인합니다.')+
+   accordion('업로드 파일의 대화 날짜로 좁히기 (선택)',stack(helperText('업로드 파일 안에서 대화 시작일(UTC)로 목록을 좁힐 수 있어요. 날짜를 비워두면 전체 대화를 확인할 수 있어요.')+memoryRangePicker()+dateRangePicker('memory',{named:true})))+
    '<label class="ui-check"><input class="ui-choice" type="checkbox" name="consent" required><span>자료 처리 권한이 있으며 JSON은 기기에서, 소형 ZIP은 서버에서 일시 분석하는 데 동의합니다.</span></label>'
   )}
   ${actionFooter(['<button type="submit" class="ui-button primary">파일 사전 확인</button>'],{note:'사전 확인은 무료입니다.'})}
  </form>`;
- return card('외부 AI 기억 이전',stack(
+ return card('외부 AI 기억 이전',stack(helperText('ChatGPT에서 말투나 사업 정보를 정리한 글은 직접 교육에 붙여넣을 수 있어요.')+actionGroup(btn(educationToneGuideTitle,'openEducationToneGuide()','tertiary'))+
   helperText('ChatGPT에서 축적한 사업 정보, 운영 고민, 상품, 업무 흐름과 의사결정 기준을 가져옵니다. 상담 교육 기록 없이도 이용할 수 있습니다. 계정 자동 동기화는 지원하지 않습니다.')+
   guide+form+`<div id="memory-preview" aria-live="polite"></div><div id="memory-resume">${memoryResume()}</div>`
  ));
@@ -963,6 +1352,27 @@ const educationExamples=[
  ['자주 묻는 질문과 답변','예약 변경은 어디서 하나요? => 예약 번호와 변경을 원하는 날짜를 알려주시면 담당자가 가능 여부를 확인합니다.'],
  ['모르는 질문의 담당자 연결','교육 자료에서 확인되지 않는 질문은 추측하지 말고, 문의 내용을 한 문장으로 정리한 뒤 담당자 확인을 안내해 주세요.'],
 ];
+function educationToneGuide(){
+ const prompt=[
+  '이 대화에서 내가 직접 쓴 메시지를 바탕으로, 내 말투를 고객 상담에 적용할 지침을 만들어줘.',
+  '내가 어떤 표현을 자주 쓰는지, 문장을 얼마나 짧게 쓰는지, 결론과 이유를 어떤 순서로 말하는지 봐줘. 누구에게나 적용되는 친절한 상담원 말투보다, 내가 손님에게 직접 답하는 느낌을 살려줘.',
+  '반말, 초성, 오타, 비속어는 고객에게 보낼 수 있는 자연스러운 존댓말로 바꿔줘. 내 말투에 가까운 짧은 표현 예시도 넣어줘.',
+  '대화에 나온 개인정보는 빼고, 업체 정책·가격·일정·접수 방법은 만들지 마. 내 메시지가 부족해서 말투를 파악하기 어렵다면, 내가 직접 쓴 답변 예시를 몇 개 더 요청해줘.',
+  '결과는 CS AI 교육 입력창에 그대로 붙여넣을 수 있는 말투 지침만 써줘.',
+ ];
+ return accordion(educationToneGuideTitle,stack([
+  helperText('평소 쓰던 ChatGPT 대화방에서 아래 명령문으로 말투나 사업 정보를 정리해 보세요. 받은 내용을 위 ‘상담 방식 또는 업무 지침’에 붙여넣거나, 직접 작성해도 돼요.'),
+  section('education-chatgpt-tone','말투 지침',stack(
+   `<div id="education-tone-prompt">${prompt.map(text=>`<p>${e(text)}</p>`).join('\n\n')}</div>`+
+   actionGroup(copyButton('말투 명령문 복사','education-tone-prompt'))
+  )),
+  section('education-chatgpt-business','업체 정보와 상담 기준',stack(
+   `<p id="education-business-prompt">${e(educationBusinessPrompt)}</p>`+
+   actionGroup(copyButton('사업 정보 명령문 복사','education-business-prompt'))
+  )),
+  helperText('분석 비용 확인 → 분석 시작 → 승인 및 상담에 반영 순서로 진행한 뒤, 상담 테스트에서 손님이 자주 묻는 질문을 보내보세요.'),
+ ].join('')),{className:'education-tone-guide'});
+}
 function educationExampleGuide(){
  return accordion('교육 입력 예시',helperText('예시 문구를 입력칸에 넣고, 실제 운영 기준에 맞게 고쳐 쓰세요.')+
   `<ul class="education-examples">${educationExamples.map(([title,example],index)=>`<li><strong>${e(title)}</strong>
@@ -985,7 +1395,7 @@ function responseControl(config){
  </div>`;
  return accordion('AI 상담 진행 방식 · '+responseLevelNames[config.level],stack(slider+'<p id="response-level-hint" class="ui-helper">'+responseLevelHints[config.level]+'</p>'+
  checkbox('response-notify','사장님께 알리기',{checked:config.notify,hint:'미학습·민감 문의를 직접 상담으로 넘기고 관리자 알림함에 표시합니다.'})+
- label('고객에게 보낼 문구',ta('response-message',config.message)))+actionFooter([btn('상담 방식 저장','saveResponseControl()','primary')]),{className:'response-control'});
+ label('담당자 확인 안내 문구',ta('response-message',config.message),{hint:'상담이 담당자에게 넘어갈 때 고객에게 보여주는 문구예요. 업체 말투에 맞게 수정할 수 있어요.'}))+actionFooter([btn('상담 방식 저장','saveResponseControl()','primary')]),{className:'response-control'});
 }
 function updateResponseLevel(input){
  input.parentElement.style.setProperty('--position',(Number(input.value)*50)+'%');
@@ -996,9 +1406,20 @@ async function saveResponseControl(){await act(async()=>{
  await api('/api/response-style',{agent:educationAgent,level:Number(val('response-level')),notify:checked('response-notify'),message:val('response-message')});$('.response-control summary span').textContent='AI 상담 진행 방식 · '+responseLevelNames[val('response-level')];toast('상담 방식을 저장했습니다.');
 })}
 async function education(){
- let brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available):[],agent=brands.find(x=>x.id===educationAgent);if(!agent)educationAgent='';
+ const [allJobs,questions,brandList]=await Promise.all([
+  api('/api/training'),api('/api/unknown'),has('extra_agent')?api('/api/agents/list'):null,
+ ]);
+ const brands=(brandList?.agents||[]).filter(x=>x.available);
+ const targetJob=allJobs.find(j=>j.id===educationFocus?.job);
+ if(targetJob&&(targetJob.agent||'')!==educationAgent){
+  resetEducationDraft();
+  trainingChat=[];
+  educationAgent=targetJob.agent||'';
+ }
+ const agent=brands.find(x=>x.id===educationAgent);
+ if(!agent)educationAgent='';
  files=await api('/api/files?agent='+enc(educationAgent));
- let jobs=(await api('/api/training')).filter(j=>(j.agent||'')===educationAgent),faq=agent?[]:await api('/api/faq');
+ let jobs=allJobs.filter(j=>(j.agent||'')===educationAgent),faq=agent?[]:await api('/api/faq');
  const upload=fileUpload('upload',{
   title:'교육 자료 파일',zoneId:'file-drop',multiple:true,onChange:'fileDropSelected()',
   accept:'.txt,.md,.csv,.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.hwpx',
@@ -1013,34 +1434,204 @@ async function education(){
   label('공개 웹페이지 URL',input('education-url','','url','https://'))+actionFooter([btn('웹페이지 자료 가져오기','importEducationUrl()','primary')]));
  let conversation=`<div class="training-conversation">${label('기존 상담 내역 붙여넣기',`<textarea id="training-conversation" maxlength="30000" placeholder="고객: 예약 가능한 날짜가 언제예요?&#10;나: 원하시는 날짜 알려주시면 일정 확인해드릴게요."></textarea>`)}<p class="muted">고객과 내가 실제로 주고받은 대화를 붙여넣으세요. AI는 내 답변을 말투·응대 예시로 분석합니다. 이름·전화번호·주소 등 개인정보는 먼저 지워주세요.</p></div>`;
  let fileList=files.map(f=>`<div class="row line"><input class="check file-check" type="checkbox" value="${e(f.id)}" aria-label="${e(f.name)} 교육에 포함" checked><span>${e(f.name)} <small>${f.chars}자</small></span>${btn('삭제',`deleteVisibleRow('/api/files/${f.id}?agent='+enc(educationAgent),this)`)}</div>`).join('')||emptyState('등록된 자료가 없습니다. 지침이나 상담 내역만 입력해도 교육할 수 있습니다.');
- let chatLines=`<div class="training-dialogue" role="log" aria-label="AI 교육 대화"><div class="training-turn assistant"><b>CS AI</b><p>안녕하세요. 먼저 어떤 말투로 고객을 상담할지 알려주세요. 예를 들어 “AI 티 안 나게 짧게 답해줘”, “내가 쓰는 말투처럼”, “이모지는 쓰지 마”처럼 편하게 말해 주세요.</p><p>말씀하신 내용을 분석해 교육 초안을 만들고, 확인하신 뒤 상담에 반영할게요.</p></div>${trainingChat.map(t=>`<div class="training-turn ${t.role}"><b>${t.role==='user'?'나':'CS AI'}</b><p>${e(t.text).replace(/\n/g,'<br>')}</p>${t.job?btn('이 결과 검토하기',`document.getElementById('training-results').scrollIntoView({behavior:'smooth'})`):''}</div>`).join('')}</div>`;
- const history=accordion('상담 내역 붙여넣기·등록 자료 선택 (선택)',helperText('고객과 주고받은 대화를 붙여넣거나 등록해 둔 파일·웹사이트 자료를 선택해 이번 분석에 함께 넣을 수 있습니다.')+conversation+fileList,
+ let chatLines=`<div class="training-dialogue" role="log" aria-label="AI 교육 대화"><div class="training-turn assistant" data-education-panel="direct file website"><b>CS AI</b><p>안녕하세요. 먼저 어떤 말투로 고객을 상담할지 알려주세요. 예를 들어 “AI 티 안 나게 짧게 답해줘”, “내가 쓰는 말투처럼”, “이모지는 쓰지 마”처럼 편하게 말해 주세요.</p><p>말씀하신 내용을 분석해 교육 초안을 만들고, 확인하신 뒤 상담에 반영할게요.</p></div>${trainingChat.map(t=>`<div class="training-turn ${t.role}" data-education-panel="${t.source==='conversation'?'conversation':'direct file website'}"><b>${t.role==='user'?'나':'CS AI'}</b>${t.pending?educationProgressMotion():`<p>${e(t.text).replace(/\n/g,'<br>')}</p>`}${t.job?btn('이 결과 검토하기',`document.getElementById('training-results').scrollIntoView({behavior:'smooth'})`):''}</div>`).join('')}</div>`;
+ const history=accordion('상담 내역·등록 자료 추가',helperText('고객과 주고받은 대화를 붙여넣거나 등록해 둔 파일·웹사이트 자료를 선택해 이번 분석에 함께 넣을 수 있습니다.')+conversation+fileList,
   {className:'training-attachments'});
- const training=card('교육 입력',`<p class="muted">상담 기준을 입력하고 비용을 확인하세요. 분석을 시작하면 교육 초안이 만들어지고, 검토 후 승인하면 상담에 반영됩니다.</p>
+ const training=card('교육 입력',`<p class="muted">분석 결과는 초안으로 저장되며, 검토하고 승인한 뒤 상담에 반영됩니다.</p>
+  <p class="ui-helper" data-education-panel="conversation" hidden>고객과 담당자가 주고받은 대화를 붙여넣으세요. 담당자의 답변에서 말투와 응대 기준을 뽑아냅니다. 별도 지침 없이 상담 기록만으로도 분석할 수 있습니다.</p>
   ${chatLines}
-  <form class="training-composer" onsubmit="event.preventDefault();estimateTraining()">
-   ${label('상담 방식 또는 업무 지침','<textarea id="training-text" maxlength="30000" placeholder="예: 고객에게 내 말투처럼 짧고 자연스럽게 답해줘."></textarea>')}
-   ${actionFooter(['<button class="ui-button primary" type="submit">분석 비용 확인</button>',trainingChat.length?btn('대화 새로 시작','if(!educationBusy){trainingChat=[];estimate=null;render()}'):''],{divided:false,note:'비용 확인만으로는 크레딧이 차감되지 않습니다.'})}
-   <div id="estimate" aria-live="polite"></div>
+  <form class="training-composer" oninput="syncEducationEstimateButton()" onsubmit="event.preventDefault();estimateTraining()">
+   <div data-education-panel="direct file website">${label('상담 방식 또는 업무 지침','<textarea id="training-text" maxlength="30000" onkeydown="educationComposerKey(event)" placeholder="예: 고객에게 내 말투처럼 짧고 자연스럽게 답해줘."></textarea>')}</div>
+   <div data-education-panel="direct">${educationToneGuide()}</div>
    ${history}
-   ${educationExampleGuide()}
+   ${actionFooter(['<button class="ui-button primary" type="submit" disabled>분석 비용 확인</button>',trainingChat.length?btn('대화 새로 시작', "if(!educationBusy){trainingChat=trainingChat.filter(turn=>turn.source!==educationConversationSource());render()}"):''],{divided:false,note:'Enter로 비용 확인 · Shift+Enter로 줄바꿈. 비용 확인만으로는 차감되지 않습니다.'})}
+   <div id="training-status" role="status"></div>
+   <div data-education-panel="direct file website">${educationExampleGuide()}</div>
   </form>`);
 
- const testFooter=actionFooter([btn('AI 상담 테스트',"previewAgent=educationAgent;chatSession=null;chatMessages=[];go('test')")],
-  {note:'승인한 교육이 실제 답변에 반영되는지 확인하세요.'});
- let results=`<div id="training-results">${card('교육 결과 검토 및 반영',(jobs.filter(j=>j.result).map(j=>`<div class="line"><strong>${e(j.agent?'추가 브랜드 상담원':'기본 상담원')} · ${e(j.state==='published'?'반영 완료':'검토 필요')} · ${j.cost} C</strong><p>${e(j.result.style||'말투 분석 없음')}</p>${j.result.rules?.length?`<ul>${j.result.rules.map(rule=>`<li>${e(rule)}</li>`).join('')}</ul>`:''}${j.result.faq?.length?accordion('모범 질문·답변 '+j.result.faq.length+'개',
-   `<dl class="training-faq-preview">${j.result.faq.map(pair=>`<div><dt>${e(pair.q)}</dt><dd>${e(pair.a)}</dd></div>`).join('')}</dl>`):''}${j.result.conflicts?.length?`<p class="muted">확인 필요: ${e(j.result.conflicts.join(' · '))}</p>`:''}${j.state==='review'?actionGroup(btn('초안 직접 수정',`reviewModal('${j.id}')`),btn('승인 및 상담에 반영',`act(async()=>{await api('/api/training/${j.id}/publish',{});await refresh();render()})`,'primary')):''}</div>`).join('')||emptyState('교육을 시작하면 검토할 결과가 표시됩니다. 승인하면 고객 상담에 반영됩니다.',{title:'아직 분석 결과가 없습니다',icon:'list'}))+testFooter)}</div>`;
- let direct=`<p class="muted">고객 질문과 원하는 답변을 알려주세요. 입력과 견적 확인은 무료이고, 교육을 시작하면 교육 크레딧이 차감됩니다. 결과를 검토하고 승인해야 상담에 반영됩니다.</p>${label('고객 질문',input('faq-q','','text','예: 예약은 어떻게 하나요?'))}${label('내가 원하는 답변',ta('faq-a'))}<p class="muted">같은 문장만 찾는 방식은 아닙니다. 실제 AI는 유사한 질문에도 교육한 답변을 참고하지만, 표현이 크게 다르면 놓칠 수 있어 상담 테스트로 확인해 주세요. 로컬 데모는 단순 유사도 판정입니다.</p>${actionArea(btn('교육 비용 확인',"act(async()=>{showEducationQuote(await api('/api/faq',{q:val('faq-q'),a:val('faq-a'),agent:educationAgent}))})",'primary'))}${faq.map(f=>`<div class="line"><b>${e(f.q)}</b><p>${e(f.a)}</p>${btn('삭제',`deleteVisibleRow('/api/faq/${f.id}',this)`)}</div>`).join('')}`;
-  return pageTop('AI 교육시키기','교육 방식을 선택하고 결과를 검토한 뒤 상담원에 반영하세요.')+`<div id="education-workspace"><div class="training-credit-summary training-credit-top"><span>교육 크레딧 <strong>${me.credits} C</strong><small>교육 분석을 시작할 때 차감됩니다.</small></span>${btn('크레딧 내역',"go('credits')")}</div>${brandSelect('training-agent',brands,educationAgent,'trainingAgentChanged(this.value)')}${educationCards()}<div id="training-materials" data-education-panel="file" hidden>${materials}</div><div data-education-panel="website" hidden>${website}</div><div data-education-panel="direct file website conversation">${training}</div><div data-education-panel="direct faq">${card('추가 교육 자료',accordion('모범 답변으로 교육하기',direct,{className:'training-more'}))}</div><div id="memory-import" data-education-panel="memory" hidden>${memoryImportCard()}</div>${results}</div>`;
+ const visibleJobs=jobs.filter(job=>job.result&&['review','published'].includes(job.state));
+ const hasReview=visibleJobs.some(job=>job.state==='review');
+ const hasPublished=visibleJobs.some(job=>job.state==='published');
+ const openConsultationTest="previewAgent=educationAgent;chatSession=null;chatMessages=[];go('test')";
+ const testFooter=actionFooter([btn('AI 상담 테스트',openConsultationTest,hasPublished?'primary':'')],
+  {note:hasPublished?'교육 반영 완료 · 고객처럼 질문해 원하는 답변이 나오는지 확인하세요.':
+   hasReview?'마지막 단계 · 초안을 검토하고 승인하면 상담에 반영됩니다.':'교육 결과를 승인한 뒤 상담에서 확인할 수 있습니다.'});
+ let results=`<div id="training-results" data-review-pending="${hasReview}" data-education-published="${hasPublished}">${card('교육 결과 검토 및 반영',(visibleJobs.map(j=>`<div class="line" id="training-result-${e(j.id)}" data-unknown-id="${e(j.unknown||'')}"><strong>${e(j.agent?'추가 브랜드 상담원':'기본 상담원')} · ${e(j.state==='published'?'반영 완료':'검토 필요')} · ${j.cost} C</strong><p>${e(j.result.style||'말투 분석 없음')}</p>${j.result.rules?.length?`<ul>${j.result.rules.map(rule=>`<li>${e(rule)}</li>`).join('')}</ul>`:''}${j.result.faq?.length?accordion('모범 질문·답변 '+j.result.faq.length+'개',
+   `<dl class="training-faq-preview">${j.result.faq.map(pair=>`<div><dt>${e(pair.q)}</dt><dd>${e(pair.a)}</dd></div>`).join('')}</dl>`):''}${j.result.conflicts?.length?`<p class="muted">확인 필요: ${e(j.result.conflicts.join(' · '))}</p>`:''}${j.state==='review'?actionGroup(btn('초안 직접 수정',`reviewModal('${j.id}')`),btn('초안 취소',`confirmTrainingRemoval('${j.id}',false)`),btn('승인 및 상담에 반영',`publishEducationResult(this,'${j.id}')`,'primary')):actionGroup(btn('반영 내용 수정',`reviewModal('${j.id}',true)`),btn('반영 삭제',`confirmTrainingRemoval('${j.id}',true)`,'tertiary'))}</div>`).join('')||emptyState('교육을 시작하면 검토할 결과가 표시됩니다. 승인하면 고객 상담에 반영됩니다.',{title:'아직 분석 결과가 없습니다',icon:'list'}))+testFooter)}</div>`;
+ let direct=`<p class="muted">배송 기간이나 영업시간처럼 자주 묻는 질문에, 고객에게 그대로 안내하고 싶은 답을 등록하세요. 비용 확인은 무료이며 교육 결과를 승인하면 상담에 반영됩니다.</p>${label('고객 질문',input('faq-q','','text','예: 예약은 어떻게 하나요?'))}${label('내가 원하는 답변',ta('faq-a'))}<p class="muted">같은 문장만 찾는 방식은 아닙니다. 실제 AI는 유사한 질문에도 교육한 답변을 참고하지만, 표현이 크게 다르면 놓칠 수 있어 상담 테스트로 확인해 주세요. 로컬 데모는 단순 유사도 판정입니다.</p>${actionArea(btn('교육 비용 확인',"requestEducationQuote(this,()=>({q:val('faq-q'),a:val('faq-a'),agent:educationAgent}))",'primary'))}${faq.map(f=>`<div class="line"><b>${e(f.q)}</b><p>${e(f.a)}</p>${btn('삭제',`deleteVisibleRow('/api/faq/${f.id}',this)`)}</div>`).join('')}`;
+  return pageTop('AI 교육시키기','교육 방식을 선택하고 결과를 검토한 뒤 상담원에 반영하세요.',actionGroup(btn('상담 테스트하기',openConsultationTest)))+`<div id="education-workspace"><div class="training-credit-summary training-credit-top"><span>교육 크레딧 <strong>${me.credits} C</strong><small>교육 분석을 시작할 때 차감됩니다.</small></span>${btn('크레딧 내역',"go('credits')")}</div>${brandSelect('training-agent',brands,educationAgent,'trainingAgentChanged(this.value)')}${educationCards()}<div id="training-materials" data-education-panel="file" hidden>${materials}</div><div data-education-panel="website" hidden>${website}</div><div data-education-panel="direct conversation file website">${training}</div><div data-education-panel="faq" hidden>${card('모범 답변으로 교육하기',stack(direct))}</div><div id="memory-import" data-education-panel="memory" hidden>${memoryImportCard()}</div>${unknownEducationSection(questions,allJobs)}${results}</div>`;
+}
+
+async function publishEducationResult(button,id){
+ if(button.disabled)return;
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ await act(async()=>{
+  const unknown=button.closest('[data-unknown-id]')?.dataset.unknownId;
+  await api('/api/training/'+enc(id)+'/publish',{});
+  await refresh();
+  if(route==='education'){
+   if(unknown)educationFocus={question:unknown};
+   await render();
+   if(!unknown)$('#training-results button')?.focus({preventScroll:true});
+  }
+  toast('교육을 상담에 반영했습니다.');
+ });
+ button.disabled=false;
+ button.removeAttribute('aria-busy');
+}
+function confirmTrainingRemoval(id,published){
+ const title=published?'교육 반영 삭제':'교육 초안 취소';
+ modal(title,helperText(published?'이 교육에서 반영된 내용을 상담에서 삭제합니다. 이미 사용한 크레딧은 환불되지 않습니다.':'이 초안을 검토 목록에서 제거합니다. 분석에 사용한 크레딧은 환불되지 않습니다.')+
+  actionFooter([btn(published?'반영 삭제':'초안 취소',`removeTrainingResult(this,'${id}','${published?'published':'review'}')`,'danger')],{divided:false}),{closeLabel:'돌아가기'});
+}
+async function removeTrainingResult(button,id,expected){
+ if(button.disabled)return;
+ const dialog=button.closest('.modal');
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ await act(async()=>{
+  const result=await api('/api/training/'+enc(id)+'?expected='+expected,undefined,'DELETE');
+  trainingChat=trainingChat.filter(turn=>turn.job!==id);
+  dialog.remove();
+  await refresh();
+  if(route==='education')await render();
+  toast(result.state==='removed'?'교육 반영을 삭제했습니다.':'교육 초안을 취소했습니다.');
+ });
+ button.disabled=false;
+ button.removeAttribute('aria-busy');
 }
 
 function fileDropSelected(){const files=[...($('#upload')?.files||[])];const list=$('#file-drop-list');if(list)list.innerHTML=files.map(f=>`<li><span>${e(f.name)}</span><small>${(f.size/1048576).toFixed(1)} MB</small></li>`).join('');fileDropState(files.length?'selected':'idle',files.length?`${files.length}개 파일 선택됨`:'파일을 이곳에 놓거나 눌러 선택하세요')}
 function fileDropState(state,title,subtitle){const zone=$('#file-drop');if(!zone)return;zone.classList.remove('selected','uploading','success','error');if(state!=='idle')zone.classList.add(state);zone.querySelector('button').disabled=state==='uploading';zone.setAttribute('aria-busy',String(state==='uploading'));if(title)$('#file-drop-title').textContent=title;if(subtitle)$('#file-drop-subtitle').textContent=subtitle}
 async function uploadFiles(){await act(async()=>{if(educationBusy)return;const source=$('#upload');let fs=[...source.files];if(!fs.length)throw Error('파일을 선택하세요.');const allowed=/\.(txt|md|csv|pdf|png|jpe?g|webp|docx|xlsx|hwpx)$/i;for(let f of fs){if(f.size>5e6)throw Error('파일당 5MB 이하');if(!allowed.test(f.name))throw Error('지원하지 않는 파일 형식입니다.')}let index=0;educationBusy=true;try{for(let f of fs){index++;fileDropState('uploading',`${index}/${fs.length} · ${f.name}`,'파일을 읽고 있습니다.');let data=await new Promise((resolve,reject)=>{let r=new FileReader();r.onprogress=ev=>{if(ev.lengthComputable){const p=Math.round(ev.loaded/ev.total*100);$('#file-drop')?.style.setProperty('--upload-progress',`${p}%`);if($('#file-drop-subtitle'))$('#file-drop-subtitle').textContent=`파일 읽는 중 · ${p}%`}};r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)});if($('#file-drop-subtitle'))$('#file-drop-subtitle').textContent='서버에 등록하고 있습니다.';await api('/api/files',{name:f.name,data,agent:educationAgent})}fileDropState('success',`${fs.length}개 파일 등록 완료`,'AI 교육 자료로 사용할 수 있습니다.');source.value='';if(educationDraft)educationDraft.upload=[];const current=$('#upload');if(current)current.value='';toast('자료 등록 완료');if(route==='education')await render()}catch(err){fileDropState('error','등록에 실패했습니다.',err.message||'다시 시도해 주세요.');throw err}finally{educationBusy=false}})}
-function renderEducationQuote(){const area=$('#estimate');if(!area)return;if(!estimate){area.innerHTML='';return;}const q=estimate,credits=me?.credits??q.credits;area.innerHTML=educationBusy?'<p role="status">교육 작업이 진행 중입니다.</p>':`<div class="ui-feedback"><h3>교육 비용 확인</h3><p>분석 시작 시 최대 ${q.maxCredits} C를 예약하고 실제 사용분만 차감합니다. 보유 ${credits} C</p><p>초안을 직접 수정·승인하는 데에는 추가로 차감되지 않습니다.</p>${actionGroup(credits>=q.maxCredits?btn('분석 시작','runTraining()','primary'):btn('크레딧 충전',"go('credits')"))}</div>`;}
-function trainingAgentChanged(id){if(educationBusy){toast('교육 작업이 진행 중입니다.');const el=$('#training-agent');if(el)el.value=educationAgent;return;}educationAgent=id;trainingChat=[];estimate=null;resetEducationDraft();$('#education-workspace')?.remove();render()}
-async function estimateTraining(){await act(async()=>{if(educationBusy)return;const input=$('#training-text');const prompt=input.value.trim(),conversation=val('training-conversation').trim();const selectedFiles=[...document.querySelectorAll('.file-check:checked')];if(!prompt&&!conversation&&!selectedFiles.length)throw Error('상담 기준을 입력하거나 분석 자료를 선택하세요.');const turns=[...trainingChat.filter(t=>t.role==='user').map(t=>t.guidance??t.text),prompt],guidance=turns.filter(Boolean).join('\n');if(guidance.length>30000)throw Error('대화가 길어졌습니다. 새 대화를 시작해 주세요.');const request={text:guidance,conversation,agent:educationAgent,files:selectedFiles.map(x=>x.value)};const submit=input.form.querySelector('button[type=submit]');educationBusy=true;submit.disabled=true;submit.setAttribute('aria-busy','true');try{let quote=await api('/api/training/estimate',request);estimate=quote;trainingChat.push({role:'user',text:prompt||'입력한 상담 내역과 선택한 자료 분석 요청',guidance:prompt});if(input.value.trim()===prompt)input.value='';if(educationDraft?.values['training-text']?.trim()===prompt)educationDraft.values['training-text']='';await refresh();}finally{educationBusy=false;submit.disabled=false;submit.removeAttribute('aria-busy');}if(route==='education')await render();})}
-async function runTraining(){await act(async()=>{if(!estimate||educationBusy)return;educationBusy=true;let area=$('#estimate');if(area)area.innerHTML='<div class="training-turn assistant training-pending" role="status">'+motionDots+'<span>말투와 응대 기준을 분석하고 있어요…</span></div>';try{let r=await api('/api/training/'+estimate.id+'/run',{}),result=r.result||{},parts=[];if(result.style)parts.push('말투: '+result.style);if(result.rules?.length)parts.push('응대 기준: '+result.rules.slice(0,3).join(' / '));if(result.conflicts?.length)parts.push('확인 필요: '+result.conflicts.slice(0,2).join(' / '));trainingChat.push({role:'assistant',text:(result.demo?'로컬 데모 분석입니다. 실제 AI 모델 분석은 연결 후 확인할 수 있어요.\n':'')+(parts.join('\n')||'교육 초안을 만들었습니다.')+'\n아래 결과를 검토하고 승인하면 상담에 반영됩니다. 직접 고치려면 결과에서 ‘초안 직접 수정’을 선택하세요. AI 분석을 다시 하려면 먼저 비용을 확인하세요.',job:r.id});estimate=null;toast(`교육 결과 생성 · ${r.cost} C 사용`);await refresh();if(route==='education')await render()}catch(err){estimate=null;throw err}finally{educationBusy=false;renderEducationQuote()}})}
+function trainingAgentChanged(id){
+ if(educationBusy){toast('교육 작업이 진행 중입니다.');const el=$('#training-agent');if(el)el.value=educationAgent;return;}
+ educationAgent=id;trainingChat=[];resetEducationDraft();$('#education-workspace')?.remove();render();
+}
+function educationComposerKey(event){
+ if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return;
+ event.preventDefault();
+ const form=event.currentTarget.form,submit=form.querySelector('button[type=submit]');
+ if(!submit.disabled)form.requestSubmit(submit);
+}
+function educationConversationSource(){return educationMethod==='conversation'?'conversation':undefined;}
+function educationEstimateRequest(form){
+ const input=form.querySelector('#training-text');
+ const source=educationConversationSource();
+ const draft=source?'':input.value,prompt=draft.trim();
+ const conversation=form.querySelector('#training-conversation').value.trim();
+ const files=[...form.querySelectorAll('.file-check:checked')].map(file=>file.value);
+ const turns=trainingChat.filter(turn=>turn.role==='user'&&turn.source===source).map(turn=>turn.guidance??turn.text);
+ const guidance=[...turns,prompt].filter(Boolean).join('\n');
+ return {draft,prompt,request:{text:guidance,conversation,agent:educationAgent,files}};
+}
+function syncEducationEstimateButton(){
+ const form=$('.training-composer');if(!form)return;
+ const {prompt,request}=educationEstimateRequest(form);
+ form.querySelector('#training-text').readOnly=trainingChat.some(turn=>turn.pending);
+ const submit=form.querySelector('button[type=submit]');
+ submit.disabled=educationBusy||!(prompt||request.conversation||request.files.length);
+}
+async function estimateTraining(){
+ await act(async()=>{
+  const form=$('.training-composer');if(!form||educationBusy)return;
+  const {draft,prompt,request}=educationEstimateRequest(form);
+  if(!(prompt||request.conversation||request.files.length))return;
+  if(request.text.length>30000)throw Error('대화가 길어졌습니다. 새 대화를 시작해 주세요.');
+  const submit=form.querySelector('button[type=submit]');
+  $('#training-status').textContent='';
+  educationBusy=true;
+  submit.disabled=true;
+  submit.setAttribute('aria-busy','true');
+  submit.textContent='비용 확인 중…';
+  let quote;
+  try{quote=await api('/api/training/estimate',request)}
+  finally{
+   educationBusy=false;
+   submit.removeAttribute('aria-busy');
+   submit.textContent='분석 비용 확인';
+   syncEducationEstimateButton();
+  }
+  if(!form.isConnected||route!=='education')return;
+  if(JSON.stringify(educationEstimateRequest(form).request)!==JSON.stringify(request)){
+   toast('입력 내용이 바뀌었습니다. 분석 비용을 다시 확인해 주세요.');
+   return;
+  }
+  const dialog=modal('교육 비용 확인',stack(
+   helperText(`최대 예상 ${quote.maxCredits} C · 보유 ${quote.credits} C`)+
+   helperText('분석 시작 시 최대 예상량을 임시 예약하고, 완료 후 실제 사용량만 차감합니다.')
+  ),{
+   closeLabel:'돌아가서 수정',
+   footerActions:quote.enough?'<button type="button" class="ui-button primary" data-start-education>분석 시작</button>':
+    btn('크레딧 충전',"this.closest('.modal').remove();go('credits')",'primary'),
+   onClose:()=>queueMicrotask(()=>$('#training-text')?.focus()),
+  });
+  dialog?.querySelector('[data-start-education]')?.addEventListener('click',()=>runTraining(quote.id,draft,prompt,dialog));
+ });
+}
+// Loading Success motion adapted from DesignBookmark.
+function educationProgressMotion(){
+ return `<div class="education-progress-motion" role="status">
+  <span class="education-progress-pill" aria-hidden="true"><span class="education-progress-ring"></span>
+   <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" pathLength="1"/></svg></span>
+  <span data-education-progress-label>AI가 교육 내용을 분석하고 있어요.</span>
+ </div>`;
+}
+async function finishEducationMotion(container){
+ const progress=container?.querySelector('.education-progress-motion');
+ if(!progress?.isConnected)return;
+ progress.classList.add('is-complete');
+ progress.querySelector('[data-education-progress-label]').textContent='교육 초안이 준비됐어요.';
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(resolve=>setTimeout(resolve,360));
+}
+async function runTraining(id,draft,prompt,dialog){
+ if(educationBusy||!dialog.isConnected)return;
+ educationBusy=true;
+ dialog.remove();
+ const account=me.slug;
+ const source=educationConversationSource();
+ const turn={role:'user',text:prompt||'입력한 상담 내역과 선택한 자료 분석 요청',guidance:prompt,source};
+ const pending={role:'assistant',text:'지침을 분석하고 있어요…',pending:true,source};
+ trainingChat.push(turn,pending);
+ const input=$('#training-text');
+ if(input?.value===draft)input.value='';
+ if(educationDraft?.values['training-text']===draft)educationDraft.values['training-text']='';
+ let result;
+ try{
+  if(route==='education')await render();
+  $('.training-dialogue .training-turn:last-child')?.scrollIntoView({block:'nearest'});
+  result=await api('/api/training/'+id+'/run',{});
+  await finishEducationMotion($('.training-turn:has(.education-progress-motion)'));
+ }catch(error){
+  if(me?.slug===account){
+   trainingChat=trainingChat.filter(item=>item!==turn&&item!==pending);
+   const field=$('#training-text');
+   if(field&&!field.value)field.value=draft;
+   if(educationDraft&&!educationDraft.values['training-text'])educationDraft.values['training-text']=draft;
+   if(route==='education'){
+    await render();
+    const status=$('#training-status');
+    if(status)status.textContent=error.message+' 입력한 지침은 그대로 남아 있습니다.';
+    $('#training-text')?.focus();
+   }
+   toast(error.message);
+  }
+ }finally{
+  educationBusy=false;
+  syncEducationEstimateButton();
+ }
+ if(!result||me?.slug!==account)return;
+ const analysis=result.result||{},parts=[];
+ if(analysis.style)parts.push('말투: '+analysis.style);
+ if(analysis.rules?.length)parts.push('응대 기준: '+analysis.rules.slice(0,3).join(' / '));
+ if(analysis.conflicts?.length)parts.push('확인 필요: '+analysis.conflicts.slice(0,2).join(' / '));
+ trainingChat=trainingChat.filter(item=>item!==pending);
+ trainingChat.push({role:'assistant',source,text:(analysis.demo?'로컬 데모 분석입니다. 실제 AI 모델 분석은 연결 후 확인할 수 있어요.\n':'')+(parts.join('\n')||'교육 초안을 만들었습니다.')+
+  '\n아래 결과를 검토하고 승인하면 상담에 반영됩니다. 직접 고치려면 결과에서 ‘초안 직접 수정’을 선택하세요.',job:result.id});
+ toast(`교육 결과 생성 · ${result.cost} C 사용`);
+ await act(async()=>{await refresh();if(route==='education')await render()});
+}
 function style(){let s=me.settings;return pageTop('상담 스타일 설정','AI가 답변할 말투와 기준을 설정하세요.')+card('말투 및 표현',`${label('말투',select('tone',['자연스럽고 정중하게','정중하고 전문적으로','친근하고 편안하게','자료의 기존 말투'].map(x=>[x,x]),s.tone))}<p><label><input class="check" id="emoji" type="checkbox" ${s.emoji?'checked':''}> 이모지 사용</label></p><p class="muted">상담 지침은 교육센터에서 크레딧을 사용해 변경할 수 있습니다.</p>${btn('상담 지침 교육',"educationAgent='';go('education')")}${label('첫 인사',input('welcome',s.welcome))}${label('미학습 질문 안내',ta('fallback',s.fallback))}${btn('저장',"saveStyle()",'primary')}`)}
 async function saveStyle(){await act(async()=>{await api('/api/settings',{tone:val('tone'),emoji:checked('emoji'),welcome:val('welcome'),fallback:val('fallback')},'PATCH');await refresh();toast('저장 완료')})}
 const modeLabels={general:'일반 상담',price:'가격 안내',location:'위치·영업시간',purchase:'구매처·결제 안내',unknown:'새로운 질문',booking:'예약 접수·확정',change:'예약 변경·취소',complaint:'불만 접수',email:'이메일 알림'};
@@ -1061,6 +1652,7 @@ function settingsCompany(s){
   label('위치 및 지도',ta('location',s.location))+
   label('영업시간',ta('hours',s.hours))+
   label('판매처 링크 (한 줄에 이름 | HTTPS 주소)',ta('links',s.links.map(x=>x.name+' | '+x.url).join('\n')))+
+  label('카카오·네이버 첫 답장 안내 링크',input('external-first-link',s.external_first_link||'','url'),{hint:'공개 HTTPS 주소를 입력하세요. 첫 일반 답장에 업체 안내 링크를 함께 보냅니다.'})+
   actionFooter([btn('채팅창 프로필 설정',"openProfileEditor()"),btn('업체 정보 저장','saveSettings()','primary')]);
 }
 function settingsPermissions(s){
@@ -1249,7 +1841,7 @@ function businessProfileCard(s){
  return `<p class="muted">업종과 원하는 업무를 여러 개 선택할 수 있습니다. 선택만으로 유료 상품이 추가되거나 결제되지 않습니다.</p><details class="ui-disclosure"><summary>사업 업종 선택</summary>${options('industries',industryOptions)}${label('기타 업종 추가 (쉼표 구분)',input('custom-industries'))}</details><details class="ui-disclosure"><summary>원하는 업무 선택</summary>${options('desired_work',workOptions)}${label('기타 업무 추가 (쉼표 구분)',input('custom-work-intent'))}</details>${label('새 고객 상담 기본 방식',select('consultation-mode',[['ai','AI가 먼저 상담'],['staff','담당자가 직접 상담']],s.consultation_mode||'ai'))}<p class="muted">담당자 직접 상담은 AI 답변 사용량을 차감하지 않습니다. 기존 상담의 전환은 통합 상담함에서 별도로 할 수 있습니다. 공개 상담은 유료 구독 또는 초청 체험이 필요합니다.</p>${actionFooter([btn('업종·업무 및 상담 방식 저장','saveBusinessProfile()','primary')])}`;
 }
 async function saveBusinessProfile(){await act(async()=>{const values=(key,id)=>[...new Set([...document.querySelectorAll('[data-profile="'+key+'"]:checked')].map(x=>x.value).concat(val(id).split(',').map(x=>x.trim()).filter(Boolean)))];await api('/api/settings',{industries:values('industries','custom-industries'),desired_work:values('desired_work','custom-work-intent'),consultation_mode:val('consultation-mode')},'PATCH');await refresh();toast('설정 저장 완료');render()})}
-async function saveSettings(){await act(async()=>{let links=val('links').split('\n').filter(x=>x.trim()).map(x=>{let [name,url]=x.split('|').map(x=>x.trim());return {name,url}});await api('/api/settings',{brand:val('brand'),notice:val('notice'),price:val('price'),location:val('location'),hours:val('hours'),links},'PATCH');await refresh();toast('저장 완료')})}
+async function saveSettings(){await act(async()=>{let links=val('links').split('\n').filter(x=>x.trim()).map(x=>{let [name,url]=x.split('|').map(x=>x.trim());return {name,url}});await api('/api/settings',{brand:val('brand'),notice:val('notice'),price:val('price'),location:val('location'),hours:val('hours'),links,external_first_link:val('external-first-link')},'PATCH');await refresh();toast('저장 완료')})}
 async function saveModes(){await act(async()=>{await api('/api/settings',{modes:Object.fromEntries(Object.keys(modeLabels).map(k=>[k,val('mode-'+k)]))},'PATCH');await refresh();toast('권한 저장 완료')})}
 let inboxKind='customer',inboxQuery='',inboxSource='all',inboxUnread=false,inboxPriority='all',inboxSnapshot='',inboxPolling=null,inboxBrands=[],inboxSnippets=[];
 const channelNames={public:'CS AI 웹 상담',test:'관리자 테스트',naver:'네이버 톡톡',kakao:'카카오 AI 챗봇',telegram:'텔레그램',line:'LINE',instagram:'인스타그램 DM'};
@@ -1260,8 +1852,12 @@ function inboxChannelBadge(t){
 function inboxChannel(t){return t.source==='widget'?'홈페이지 위젯':t.source==='link'?'CS AI 상담 링크':channelNames[t.kind]||t.kind;}
 async function applyInboxFilters(){if(inboxReplyDraftActive()&&!confirm('작성 중인 내용을 닫고 필터를 변경할까요?'))return;await leaveTemporary();inboxKind=val('inbox-kind');inboxSource=val('inbox-source');inboxQuery=val('inbox-q').trim();inboxUnread=!!$('#inbox-unread')?.checked;inboxPriority=val('inbox-priority');threadId=null;render()}
 function sharedPreviewEnabled(){if(!me)return false;if(me.sample_tools){try{if(sessionStorage.getItem('csai-hide-samples:'+me.slug)==='1')return false;}catch{}return true;}return freeFeaturePreview();}
-function previewInboxThread(id){return sharedPreviewEnabled()&&previewData().sampleThreads.find(t=>t.id===id);}async function inboxDetailFor(id){const example=previewInboxThread(id);return example?structuredClone(example):api('/api/inbox/'+enc(id));}async function loadInboxThreads(){
- let ts=await api('/api/inbox?agent='+enc(inboxAgent)+'&kind='+enc(['all','customer'].includes(inboxKind)?'':inboxKind)+'&q='+enc(inboxQuery));
+function sampleReadKey(id){return 'csai-sample-read:'+me.slug+':'+id;}
+function sampleStartsUnread(id){
+ try{return sessionStorage.getItem(sampleReadKey(id))!=='1';}catch{return true;}
+}
+function previewInboxThread(id){return sharedPreviewEnabled()&&previewData().sampleThreads.find(t=>t.id===id);}async function inboxDetailFor(id, options){const example=previewInboxThread(id);return example?structuredClone(example):api('/api/inbox/'+enc(id),undefined,undefined,options);}async function loadInboxThreads(options){
+ let ts=await api('/api/inbox?agent='+enc(inboxAgent)+'&kind='+enc(['all','customer'].includes(inboxKind)?'':inboxKind)+'&q='+enc(inboxQuery),undefined,undefined,options);
  if(sharedPreviewEnabled()&&(!inboxAgent||inboxAgent==='all')){const examples=previewData().sampleThreads.filter(t=>(['all','customer'].includes(inboxKind)||inboxKind===t.kind)&&(!inboxQuery||(t.name+' '+t.messages.map(m=>m.body).join(' ')).toLowerCase().includes(inboxQuery.toLowerCase())));ts=ts.concat(examples.map(t=>({...t,manual:inboxDirect(t)}))).sort((a,b)=>(b.activity||b.created)-(a.activity||a.created));}if(inboxKind==='customer')ts=ts.filter(t=>t.kind!=='test');
  if(inboxSource==='manual')ts=ts.filter(t=>t.manual||t.paused_by);
  if(inboxSource==='attention')ts=ts.filter(inboxNeedsAttention);
@@ -1415,7 +2011,13 @@ let deskInstallPrompt=null;
 window.addEventListener('beforeinstallprompt',ev=>{if(!publicMode){ev.preventDefault();deskInstallPrompt=ev}});
 async function installInboxDesk(){if('serviceWorker'in navigator){try{await navigator.serviceWorker.register('/push-sw.js')}catch{}}if(deskInstallPrompt){await deskInstallPrompt.prompt();deskInstallPrompt=null;return;}modal('상담센터 바로가기 설치','<p>Chrome 또는 Edge 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요. iPhone은 Safari 공유 메뉴의 홈 화면에 추가를 이용하세요.</p><p>설치가 지원되지 않으면 상담센터 URL을 즐겨찾기 하세요.</p>')}
 function openInboxWindow(event,link){if(matchMedia('(max-width:700px)').matches)return;const win=window.open('about:blank','_blank','popup,width=1100,height=760');if(win){event.preventDefault();win.opener=null;win.location.replace(link.href)}}
-function deskLinks(){return '<div class="inbox-desk-links"><a class="ui-button primary" href="/#consultation-center">상담센터 바로 열기</a><a class="ui-button secondary" href="/?desk=1#consultation-center" target="_blank" rel="noopener" onclick="openInboxWindow(event,this)">독립 창으로 열기</a>'+btn('바로가기 설치','installInboxDesk()')+'</div>'}
+function deskLinks(){
+ return '<div class="inbox-desk-links">'+actionGroup('<a class="ui-button primary" href="/#consultation-center">상담센터 바로 열기</a>')+'</div>';
+}
+function centerDeskActions(){
+ const open=inboxDesk()?'':'<a class="ui-button secondary" href="/?desk=1#consultation-center" target="_blank" rel="noopener" onclick="openInboxWindow(event,this)">독립 창으로 열기</a>';
+ return actionGroup({keepSize:true},open,btn('바로가기 설치','installInboxDesk()','secondary'));
+}
 function inboxDeskShell(body){return `<div class="inbox-desk-shell" data-route="consultation-center"><header class="inbox-desk-header"><strong>CS AI 상담센터</strong><span>${e(me.settings.brand)}</span><a href="/#dashboard">관리자 대시보드</a>${btn('알림 설정',"location.href='/#alerts'")}${btn('로그아웃','logout()')}</header><main>${body}</main>${mobileQuickNav()}</div>`}
 
 function sampleInboxReply(detail){if(!inboxCanReply(detail))return externalReplyControls(detail);return inboxDirect(detail)?inboxComposer(detail)+actionGroup({keepSize:true},inboxSnippets.length?btn('저장 답변 불러오기','chooseInboxSnippet()'):''):'';}
@@ -1458,7 +2060,7 @@ async function centerTab(kind){if(inboxReplyDraftActive()&&!confirm('작성 중�
 function centerExtras(t,assignment,annotation){
  const last=t.messages.filter(m=>m.role==='user').at(-1);
  if(t.sample)return (me.sample_tools||t.preview)?accordion('샘플 고객 메시지 체험',label('고객이 보낼 메시지',ta('sample-customer-reply'))+btn('고객 메시지 보내기',"sendSampleInboxMessage('user')")):'';
- return actionGroup({keepSize:true},btn('완료 처리',"updateThread({status:'resolved'})"),t.manual?btn('완료 후 AI 복귀','closeAndResumeAI()'):'',last&&t.kind!=='test'?btn('읽음 처리',`markInboxRead('${t.id}','${last.id}')`):'',t.kind==='test'?btn('테스트 기록 삭제','deleteTestThread()'):'',['naver','kakao','telegram','line','instagram'].includes(t.kind)?btn('이전 상담','showRelatedThreads()'):'',t.messages.some(m=>m.role==='assistant')?btn('최근 AI 답변 오류 표시','reportOwnerAnswer()'):'',t.messages.length?btn('상담 핵심 보기','showInboxBrief()'):'',t.consultation?.booking?btn('관련 예약 일정',`jumpLinkedBooking('${e(t.consultation.booking.start)}','${e(t.consultation.booking.agent||'')}')`):'',t.messages.some(m=>m.role==='staff')&&t.kind!=='test'?btn('직접 상담 기록으로 교육','staffTrainingPreview()'):'',t.kind!=='test'&&['crm','quote','tasks','leads','complaints'].some(has)?btn('업무로 등록','convertModal()'):'',t.kind==='public'?btn('주문 조회 승인','ownerOrderAccess()'):'',t.web_calls&&t.kind==='public'?btn('통화 요청 확인',"checkWebCall('owner')"):'')+(assignment?inboxAssignmentHtml(assignment):'')+(annotation?inboxAnnotationHtml(annotation):'')+(!['public','test'].includes(t.kind)?externalReplyControls(t,false):'');
+ return actionGroup({keepSize:true},btn('완료 처리',"updateThread({status:'resolved'})"),t.manual?btn('완료 후 AI 복귀','closeAndResumeAI()'):'',last&&t.kind!=='test'?btn('읽음 처리',`markInboxRead('${t.id}','${last.id}')`):'',t.kind==='test'?btn('테스트 기록 삭제','deleteTestThread()'):'',['naver','kakao','telegram','line','instagram'].includes(t.kind)?btn('이전 상담','showRelatedThreads()'):'',t.messages.some(m=>m.role==='assistant')?btn('최근 AI 답변 오류 표시','reportOwnerAnswer()'):'',t.messages.length?btn('상담 핵심 보기','showInboxBrief()'):'',t.consultation?.booking?btn('관련 예약 일정',`jumpLinkedBooking('${e(t.consultation.booking.start)}','${e(t.consultation.booking.agent||'')}')`):consultationBookingAction(t),t.messages.some(m=>m.role==='staff')&&t.kind!=='test'?btn('직접 상담 기록으로 교육','staffTrainingPreview()'):'',t.kind!=='test'&&['crm','quote','tasks','leads','complaints'].some(has)?btn('업무로 등록','convertModal()'):'',t.kind==='public'?btn('주문 조회 승인','ownerOrderAccess()'):'',t.web_calls&&t.kind==='public'?btn('통화 요청 확인',"checkWebCall('owner')"):'')+(assignment?inboxAssignmentHtml(assignment):'')+(annotation?inboxAnnotationHtml(annotation):'')+(!['public','test'].includes(t.kind)?externalReplyControls(t,false):'');
 }
 function centerAttachments(t){
  const items=actionGroup({keepSize:true},t.photos&&t.kind==='public'&&!t.sample?btn('사진 첨부',"photoUploadModal('owner')"):'',t.files&&t.kind==='public'&&!t.sample?btn('영상·파일 첨부',"photoUploadModal('owner','file')"):'',inboxSnippets.length?btn('저장 답변','chooseInboxSnippet()'):'',!t.sample&&t.messages.some(m=>m.role==='user')?btn('AI 답장 추천','openInboxDraftAssistant()'):'');
@@ -1469,15 +2071,87 @@ function centerComposer(t){
  if(!inboxDirect(t))return '<div class="center-observe-note" role="status">자동 상담을 관찰 중입니다. 직접 개입하면 메시지를 보낼 수 있습니다.</div>';
  return '<div class="center-compose-row">'+centerAttachments(t)+inboxComposer(t)+'</div>';
 }
-function centerWorkspace({detail,brands,filter,list,modes,assignment,annotation,sampleTools,scope}){
- const active=detail?'<div class="center-chat-head'+(detail.sample?' sample-chat-surface':'')+'"><button type="button" class="center-back" aria-label="상담 목록으로" onclick="centerBack()">'+workspaceControlIcon('back')+'</button><div class="center-avatar">'+uiIcon('user-round')+'</div><div class="center-identity"><strong>'+e(consultationTitle(detail))+'</strong><small>'+e(inboxChannel(detail))+' · '+e((states[detail.status]||detail.status)+consultationCustomer(detail))+'</small></div><details class="center-chat-tools"><summary aria-label="상담 상세 메뉴">···</summary><div class="center-popover">'+centerExtras(detail,assignment,annotation)+'</div></details></div><div class="inbox-conversation center-messages'+(detail.sample?' sample-chat-surface':'')+'" role="log" aria-live="polite">'+inboxMessageMarkup(detail)+'</div><div class="center-chat-bottom"><div class="inbox-live-mode">'+inboxModeBar(detail)+'</div>'+centerComposer(detail)+'</div>':'<div class="center-empty"><strong>상담을 선택하세요.</strong><p>AI 상담을 관찰하거나 직접 고객에게 답변할 수 있습니다.</p></div>';
- return `<section class="center-workspace ${detail?'has-selected-thread':''}"><section class="center-list-pane"><div class="center-list-head"><div><h1>상담센터</h1><span id="inbox-live-status" role="status">자동 갱신 · 3초 간격</span></div>${inboxDesk()?'':'<a class="center-open-window" href="/?desk=1#consultation-center" target="_blank" rel="noopener" onclick="openInboxWindow(event,this)" title="상담센터 독립 창 열기" aria-label="상담센터 독립 창 열기">'+workspaceControlIcon('external')+'</a>'}<details class="center-global-tools"><summary aria-label="상담센터 메뉴">···</summary><div class="center-popover"><a class="ui-button secondary" href="/#inbox">통합 상담함</a><a class="ui-button secondary" href="/?desk=1#consultation-center" target="_blank" rel="noopener" onclick="openInboxWindow(event,this)">독립 창 열기</a>${btn('바로가기 설치','installInboxDesk()')}${btn('자주 쓰는 답변','manageInboxSnippets()')}${btn('채널별 통계','showChannelMetrics()')}${btn('외부 발송 문제','showDeliveryIssues()')}${btn('새로고침','refreshInboxNow()')}${btn('알림 설정',"location.href='/#alerts'")}${sampleTools}${consultationControls(modes,brands)}${scope}</div></details></div><div class="center-list-tabs"><button type="button" class="${!inboxUnread&&inboxSource==='all'?'active':''}" onclick="centerTab('all')">전체</button><button type="button" class="${inboxUnread?'active':''}" onclick="centerTab('unread')">미열람</button><button type="button" class="${inboxSource==='attention'?'active':''}" onclick="centerTab('attention')">확인 필요</button><button type="button" class="${inboxSource==='manual'?'active':''}" onclick="centerTab('manual')">직접 상담</button></div><details class="center-filters"><summary>검색 및 필터</summary>${brandSelect('inbox-brand',brands,inboxAgent,'inboxAgent=this.value;threadId=null;render()',true)}${filter}${checkbox('inbox-unread','안 읽은 문의만',{checked:inboxUnread,form:'inbox-filter'})}</details><div id="inbox-live-list" class="inbox-list center-list">${list}</div></section><section class="inbox-detail-card center-chat-pane">${active}</section></section>`;
+let centerListShare=50;
+function mountCenterSplitter(){
+ const workspace=$('.center-workspace'),splitter=workspace?.querySelector('.center-splitter');
+ if(!splitter)return;
+
+ const resize=value=>{
+  centerListShare=Math.min(70,Math.max(30,Math.round(value)));
+  workspace.style.setProperty('--center-list-share',centerListShare/100);
+  splitter.setAttribute('aria-valuenow',centerListShare);
+ };
+ resize(centerListShare);
+ let drag;
+ splitter.addEventListener('pointerdown',event=>{
+  if(!event.isPrimary||event.button!==0)return;
+  drag={x:event.clientX,share:centerListShare,width:workspace.clientWidth-splitter.offsetWidth};
+  splitter.setPointerCapture(event.pointerId);
+  workspace.classList.add('is-resizing');
+ });
+ splitter.addEventListener('pointermove',event=>{
+  if(drag&&splitter.hasPointerCapture(event.pointerId))resize(drag.share+(event.clientX-drag.x)*100/drag.width);
+ });
+ splitter.addEventListener('lostpointercapture',()=>{
+  drag=null;
+  workspace.classList.remove('is-resizing');
+ });
+ splitter.addEventListener('keydown',event=>{
+  const values={ArrowLeft:centerListShare-5,ArrowRight:centerListShare+5,Home:30,End:70,Enter:50};
+  if(!Object.hasOwn(values,event.key))return;
+  event.preventDefault();
+  resize(values[event.key]);
+ });
+ splitter.addEventListener('dblclick',()=>resize(50));
 }
 
+function centerWorkspace({detail,brands,filter,list,modes,assignment,annotation,sampleTools,scope}){
+ const active=detail?'<div class="center-chat-head'+(detail.sample?' sample-chat-surface':'')+'"><button type="button" class="center-back" aria-label="상담 목록으로" onclick="centerBack()">'+workspaceControlIcon('back')+'</button><div class="center-avatar">'+uiIcon('user-round')+'</div><div class="center-identity"><strong>'+e(consultationTitle(detail))+'</strong><small>'+e(inboxChannel(detail))+' · '+e((states[detail.status]||detail.status)+consultationCustomer(detail))+'</small></div><details class="center-chat-tools"><summary aria-label="상담 상세 메뉴">···</summary><div class="center-popover">'+centerExtras(detail,assignment,annotation)+'</div></details></div><div class="inbox-conversation center-messages'+(detail.sample?' sample-chat-surface':'')+'" role="log" aria-live="polite">'+inboxMessageMarkup(detail)+'</div><div class="center-chat-bottom"><div class="inbox-live-mode">'+inboxModeBar(detail)+'</div>'+centerComposer(detail)+'</div>':'<div class="center-empty"><strong>상담을 선택하세요.</strong><p>AI 상담을 관찰하거나 직접 고객에게 답변할 수 있습니다.</p></div>';
+ return `<section class="center-workspace ${detail?'has-selected-thread':''}"><section class="center-list-pane" id="center-list-pane"><div class="center-list-head"><div><h1>상담센터</h1><span id="inbox-live-status" role="status">자동 갱신 · 3초 간격</span></div><details class="center-global-tools"><summary aria-label="상담센터 메뉴">···</summary><div class="center-popover"><a class="ui-button secondary" href="/#inbox">통합 상담함</a>${btn('자주 쓰는 답변','manageInboxSnippets()')}${btn('채널별 통계','showChannelMetrics()')}${btn('외부 발송 문제','showDeliveryIssues()')}${btn('새로고침','refreshInboxNow()')}${btn('알림 설정',"location.href='/#alerts'")}${sampleTools}${consultationControls(modes,brands)}${scope}</div></details></div><div class="center-list-tabs"><button type="button" class="${!inboxUnread&&inboxSource!=='manual'?'active':''}" onclick="centerTab('all')">전체</button><button type="button" class="${inboxUnread?'active':''}" onclick="centerTab('unread')">안 읽음</button><button type="button" class="${inboxSource==='manual'?'active':''}" onclick="centerTab('manual')">직접 상담</button></div><details class="center-filters"><summary>검색 및 필터</summary>${brandSelect('inbox-brand',brands,inboxAgent,'inboxAgent=this.value;threadId=null;render()',true)}${filter}${checkbox('inbox-unread','안 읽은 문의만',{checked:inboxUnread,form:'inbox-filter'})}</details><div id="inbox-live-list" class="inbox-list center-list">${list}</div></section><div class="center-splitter" role="separator" tabindex="0" aria-label="상담 목록 너비" aria-orientation="vertical" aria-controls="center-list-pane" aria-valuemin="30" aria-valuemax="70" aria-valuenow="${centerListShare}"></div><section class="inbox-detail-card center-chat-pane">${active}</section></section>`;
+}
+
+let centerReadOnOpen=null;
 async function inbox(){
- let brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available):[];let policy=await api('/api/history-policy'),ts=await loadInboxThreads();
- let detail=threadId?await inboxDetailFor(threadId):null;const modes=await api('/api/consultation-mode');
- inboxSnippets=await api('/api/inbox-snippets');let annotation=detail&&!detail.sample&&detail.kind!=='test'?await api('/api/inbox/'+threadId+'/annotation'):null;let assignment=annotation?await api('/api/inbox/'+threadId+'/assignment'):null;
+ const opened=centerReadOnOpen;
+ centerReadOnOpen=null;
+ const viewId=renderId;
+ const selectedThread=threadId;
+ const [agents,policy,threads,modes,snippets,detail]=await Promise.all([
+  has('extra_agent')?api('/api/agents/list'):null,
+  api('/api/history-policy'),
+  loadInboxThreads(),
+  api('/api/consultation-mode'),
+  selectedThread?api('/api/inbox-snippets'):[],
+  selectedThread?inboxDetailFor(selectedThread):null,
+ ]);
+ if(viewId!==renderId)return;
+ const brands=agents?agents.agents.filter(x=>x.available):[];
+ let ts=threads;
+ const hasDetailTools=detail&&!detail.sample&&detail.kind!=='test';
+ const [annotation,assignment]=await Promise.all([
+  hasDetailTools?api('/api/inbox/'+enc(selectedThread)+'/annotation'):null,
+  hasDetailTools?api('/api/inbox/'+enc(selectedThread)+'/assignment'):null,
+ ]);
+ if(viewId!==renderId)return;
+ if(opened&&threadId===opened&&detail?.id===opened&&ts.some(t=>t.id===opened&&t.unread>0)){
+  const sample=previewInboxThread(opened);
+  if(sample){
+   sample.unread=0;
+   try{sessionStorage.setItem(sampleReadKey(opened),'1');}catch{}
+   ts=inboxUnread?ts.filter(t=>t.id!==opened):ts.map(t=>t.id===opened?{...t,unread:0}:t);
+  }else if(!detail.sample&&detail.kind!=='test'){
+   const last=detail.messages.findLast(message=>message.role==='user');
+   if(last){
+    try{
+     await api('/api/inbox/'+enc(opened)+'/read',{message:last.id});
+     ts=await loadInboxThreads();
+    }catch(error){toast(error.message);}
+   }
+  }
+ }
+ if(viewId!==renderId)return;
+ addonHistoryPolicy=policy;
+ inboxSnippets=snippets;
  const channels=[['customer','고객 상담'],['all','전체 기록'],['public','CS AI 상담 링크'],['naver','네이버 톡톡'],['kakao','카카오 AI 챗봇'],['telegram','텔레그램'],['line','LINE'],['instagram','인스타그램 DM'],['test','관리자 테스트']];
  const sources=[['all','모든 유입·모드'],['manual','직접 상담만'],['attention','확인 필요만'],['link','직접 링크 유입'],['widget','위젯 유입']];
  const priorities=[['all','전체 우선순위'],['unassigned','미배정'],['urgent','긴급'],['high','높음'],['normal','보통'],['low','낮음']];
@@ -1496,7 +2170,7 @@ async function inbox(){
  let detailBody=detail?`<p class="muted">${inboxChannelBadge(detail)} · ${e(states[detail.status]||detail.status)} · 메시지 ${detail.messages.length}개</p><div class="inbox-conversation${detail.sample?' sample-chat-surface':''}" role="log" aria-live="polite">${inboxMessageMarkup(detail)}</div><div class="inbox-live-mode">${inboxModeBar(detail)}</div>${detail.sample?sampleInboxReply(detail):`<div class="row" style="margin-top:15px">${detail.paused_by?'<span class="muted">'+e(pauseLabel(detail.paused_by))+' · 상위 설정 해제 전 AI 재개 불가</span>':''}${btn('완료 처리',"updateThread({status:'resolved'})")}${detail.manual?btn('완료 후 AI 복귀','closeAndResumeAI()'):''}${['naver','kakao','telegram','line','instagram'].includes(detail.kind)?btn('동일 고객 이전 상담','showRelatedThreads()'):''}${detail.messages.some(m=>m.role==='assistant')?btn('최근 AI 답변 오류 표시','reportOwnerAnswer()'):''}${detail.kind==='test'?btn('테스트 기록 삭제','deleteTestThread()'):''}</div>${detail.kind!=='test'&&detail.messages.some(m=>m.role==='user')?btn('읽음 처리',`markInboxRead('${detail.id}','${detail.messages.filter(m=>m.role==='user').at(-1).id}')`):''}${assignment?inboxAssignmentHtml(assignment):''}${annotation?inboxAnnotationHtml(annotation):''}${['public','test'].includes(detail.kind)?(inboxDirect(detail)?inboxComposer(detail):''):externalReplyControls(detail,false)+(inboxCanReply(detail)&&inboxDirect(detail)?inboxComposer(detail):'')}${actionGroup({keepSize:true},inboxDirect(detail)&&detail.photos&&detail.kind==='public'?btn('사진 첨부',"photoUploadModal('owner')"):'',inboxDirect(detail)&&detail.files&&detail.kind==='public'?btn('영상·파일 첨부',"photoUploadModal('owner','file')"):'',detail.web_calls&&detail.kind==='public'?btn('통화 요청 확인',"checkWebCall('owner')"):'',detail.kind==='public'?btn('주문 조회 승인','ownerOrderAccess()'):'',inboxDirect(detail)&&inboxCanReply(detail)&&inboxSnippets.length?btn('저장 답변 불러오기','chooseInboxSnippet()'):'',inboxDirect(detail)&&inboxCanReply(detail)&&detail.messages.some(m=>m.role==='user')?btn('AI 답장 3가지 추천','openInboxDraftAssistant()'):'',detail.messages.length?btn('상담 핵심 보기','showInboxBrief()'):'',detail.kind!=='test'&&detail.messages.some(m=>m.role==='staff')?btn('직접 상담 기록으로 교육','staffTrainingPreview()'):'',detail.kind!=='test'&&['crm','quote','tasks','leads','complaints'].some(has)?btn('업무로 등록','convertModal()'):'')}`}`:emptyState('상담 기록에서 대화를 선택하면 메시지와 답변 도구가 여기에 표시됩니다.');
  let sampleTools=me.sample_tools?`<div class="inbox-sample-tools"><span>화면 검토용 샘플 · 상담·예약·업무·알림 연결 · 실제 사용량 차감 없음</span><div>${actionGroup({keepSize:true},btn('연결 샘플 9건 넣기','addDemoSamples()'),btn('샘플만 지우기','removeDemoSamples()','danger ui-sm'))}</div></div>`:'';
  let scope=`<p class="inbox-scope">현재 조회 가능 범위: 최근 ${policy.accessible_days.toLocaleString()}일${policy.older_threads?` · 조회 범위 밖 ${policy.older_threads.toLocaleString()}건`:''}${!has('retention')&&!cfg.demo?` <button type="button" onclick="go('addons')">장기 보관 옵션 보기</button>`:''}</p>`;
- if(inboxCenter())return centerWorkspace({detail,brands,filter,list,modes,assignment,annotation,sampleTools,scope});
+ if(inboxCenter())return `<div class="center-desk-actions">${centerDeskActions()}</div>`+centerWorkspace({detail,brands,filter,list,modes,assignment,annotation,sampleTools,scope});
  return pageTop('통합 상담함','고객 상담을 실시간으로 관찰하고 직접 응대하세요.')+(inboxDesk()?'':deskLinks())+`<section class="card app-card inbox-toolbar">${brandSelect('inbox-brand',brands,inboxAgent,'inboxAgent=this.value;threadId=null;render()',true)}${filter}<div class="inbox-toolbar-controls">${checkbox('inbox-unread','안 읽은 문의만',{checked:inboxUnread,form:'inbox-filter',className:'inbox-unread'})}<div class="ui-actions inbox-toolbar-actions"><div class="inbox-tool-row">${btn('자주 쓰는 답변','manageInboxSnippets()','secondary ui-sm')}<label class="ui-check inbox-completion-control" title="저장 문구 및 이전 AI 답변을 추천합니다. 사용량 차감 없음"><input type="checkbox" class="ui-choice reply-completion-toggle" ${replyCompletionEnabled()?'checked':''} onchange="toggleReplyCompletion(this)"><span>답변 자동완성</span></label></div><div class="inbox-tool-row inbox-tool-links">${btn('외부 발송 문제','showDeliveryIssues()','tertiary ui-sm')}${btn('채널별 상담 통계','showChannelMetrics()','tertiary ui-sm')}</div></div></div><div class="inbox-toolbar-status"><span id="inbox-live-status">상담 자동 갱신 · 3초 간격</span>${scope}</div>${sampleTools}${consultationControls(modes,brands)}</section>`+`<div class="grid inbox-grid ${detail?'has-selected-thread':''}"><section class="card app-card inbox-record-card"><div class="inbox-record-heading"><h2>상담 기록</h2><button type="button" class="ui-button secondary ui-sm inbox-refresh-icon" onclick="refreshInboxNow()" aria-label="상담 기록 새로고침" title="상담 기록 새로고침"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.6M20 4v7h-7"/></svg></button></div>
   <p class="inbox-pull-hint ui-helper">목록 맨 위에서 아래로 당겨 새로고침</p>
   <div class="inbox-pull">
@@ -1509,7 +2183,7 @@ async function addDemoSamples(){await act(async()=>{let r=await api('/api/demo/s
 async function removeDemoSamples(){if(!confirm('이 데모 계정의 샘플 상담만 지울까요?'))return;await act(async()=>{let r=await api('/api/demo/samples',undefined,'DELETE');try{sessionStorage.setItem('csai-hide-samples:'+me.slug,'1')}catch{}threadId=null;toast('샘플 상담 '+r.removed+'건을 지웠습니다.');render()})}
 async function staffTrainingPreview(){await act(async()=>{const r=await api('/api/inbox/'+threadId+'/education-source');staffSourceAgent=r.agent||'';modal('직접 상담 기록으로 교육',`<p>담당자가 직접 답변한 ${r.pairs}개 질문·답변을 가져왔습니다. 고객 발화는 질문으로만 사용합니다.</p><p class="muted">전화번호·이메일 등 일부 정보는 자동 제거되지만, 이름·주소·기밀은 직접 확인하고 삭제해 주세요.</p>${label('교육할 자료 검토',ta('staff-education-source',r.text))}<label><input type="checkbox" id="staff-education-consent"> 교육에 사용할 권한이 있으며 개인정보·기밀 정보를 확인했습니다.</label>${btn('교육 화면으로 가져오기','loadStaffTraining()','primary')}`);})}
 let staffSourceAgent='';
-function loadStaffTraining(){if(educationBusy){toast('진행 중인 교육을 먼저 완료해 주세요.');return;}if(!checked('staff-education-consent')){toast('자료 이용 동의가 필요합니다.');return;}const text=val('staff-education-source').trim();if(!text||text.length>30000){toast('교육 자료는 30,000자 이하로 입력하세요.');return;}if(educationAgent!==staffSourceAgent){educationDraft=null;$('#education-workspace')?.remove();}educationDraft=educationDraft||{values:{},dates:[],files:[],upload:[],memory:[],open:[]};educationDraft.values['training-conversation']=text;educationDraft.values['training-text']='담당자의 실제 답변을 기준으로 사업 정보와 상담 방식을 교육해 주세요.';educationDraft.open[0]=true;educationMethod='direct';estimate=null;trainingChat=[];educationAgent=staffSourceAgent;$('.modal')?.remove();go('education');}
+function loadStaffTraining(){if(educationBusy){toast('진행 중인 교육을 먼저 완료해 주세요.');return;}if(!checked('staff-education-consent')){toast('자료 이용 동의가 필요합니다.');return;}const text=val('staff-education-source').trim();if(!text||text.length>30000){toast('교육 자료는 30,000자 이하로 입력하세요.');return;}if(educationAgent!==staffSourceAgent){educationDraft=null;$('#education-workspace')?.remove();}educationDraft=educationDraft||{values:{},dates:[],files:[],upload:[],memory:[],open:[]};educationDraft.values['training-conversation']=text;educationDraft.values['training-text']='담당자의 실제 답변을 기준으로 사업 정보와 상담 방식을 교육해 주세요.';educationDraft.open[0]=true;educationMethod='direct';trainingChat=[];educationAgent=staffSourceAgent;$('.modal')?.remove();go('education');}
 async function updateThread(body){await act(async()=>{await api('/api/inbox/'+threadId,body);render()})}
 async function dustDelete(node){
  if(!node?.isConnected||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -1560,7 +2234,84 @@ async function deleteTestThread(){
   await render();
  });
 }
-async function alerts(){let u=await api('/api/unknown');if(sharedPreviewEnabled())u=u.concat(previewData().questions);return pageTop('알림 및 미학습 질문','미학습 질문과 업무 알림을 확인하고 수신 방법을 관리하세요.')+card('새로운 질문',helperText('AI가 답변하지 못한 질문을 확인하고 직접 답변을 교육하면 이후 상담에 활용할 수 있습니다.')+(u.map(x=>`<div class="line question-row${sampleRecord(x)?' sample-record':''}"><div class="question-copy"><span class="status">${e(x.status==='open'?'확인 필요':states[x.status]||x.status)}</span><h3>${e(sampleTitle(x.q,sampleRecord(x)))}</h3></div><div class="question-action">${x.preview?(x.status==='open'?btn('교육 체험',`previewQuestionTrain('${x.id}')`,'primary'):helperText('샘플 교육 완료')):x.sample?btn('상담 보기',`openSampleThread('${x.thread}')`):x.status==='open'?`${ta('answer-'+x.id)}${btn('직접 답변으로 교육',`act(async()=>{showEducationQuote(await api('/api/faq',{q:(await api('/api/unknown')).find(z=>z.id==='${x.id}').q,a:val('answer-${x.id}'),unknown:'${x.id}'}))})`,'primary')}`:''}</div></div>`).join('')||emptyState('확인할 질문이 없습니다.')))}
+async function loadUnknownReply(details){
+ const output=details.querySelector('[data-unknown-reply]');
+ if(!details.open||output.dataset.loaded)return;
+ output.dataset.loaded='true';
+ output.textContent='당시 답변을 불러오는 중이에요.';
+ try{
+  const {messages}=await api('/api/inbox/'+enc(output.dataset.thread));
+  const created=Number(output.dataset.created);
+  const matches=messages.filter((message,index)=>{
+   const question=messages[index-1];
+   return message.role==='assistant'&&question?.role==='user'&&question.body===output.dataset.question
+    &&created>=message.created&&created-message.created<=1;
+  });
+  output.textContent=matches.length===1?matches[0].body:'이 질문에 연결된 AI 답변을 확인할 수 없어요.';
+ }catch{
+  delete output.dataset.loaded;
+  output.textContent='당시 답변을 불러오지 못했어요. 접었다 다시 펼쳐 주세요.';
+ }
+}
+function unknownQuestionRow(x,job){
+ const open=x.status==='open';
+ const status=job?'초안 검토 필요':open?'확인 필요':x.status==='resolved'?'교육 완료':states[x.status]||x.status;
+ const sample=sampleRecord(x);
+ const action=x.preview?(open?btn('교육 체험',`previewQuestionTrain('${x.id}')`,'primary'):helperText('샘플 교육 완료')):
+  sample?btn('상담 보기',`openSampleThread('${x.thread}')`):job?
+  btn('교육 초안 검토','openUnknownEducation(this)','primary'):open?
+  stack(label('교육할 답변',ta('answer-'+x.id))+actionFooter([
+   btn('직접 답변으로 교육',`requestEducationQuote(this,async()=>({q:(await api('/api/unknown')).find(z=>z.id==='${x.id}').q,a:val('answer-${x.id}'),unknown:'${x.id}'}))`,'primary'),
+  ],{divided:false})):'';
+ const reply=sample?'':section('unknown-reply-'+x.id,'당시 AI 답변',
+  `<p role="status" class="ui-helper" style="white-space:pre-wrap" data-unknown-reply data-thread="${e(x.thread)}" data-created="${e(x.created)}" data-question="${e(x.q)}"></p>`);
+ const content=job?`<div data-job="${e(job.id)}">${action}</div>`:action;
+ return `<div id="unknown-question-${e(x.id)}">`+accordion(status+' · '+sampleTitle(x.q,sample),stack(reply+content),{
+  className:sample?'sample-record':'',onToggle:sample?'':'loadUnknownReply(this)',
+ })+'</div>';
+}
+let educationFocus=null;
+function openUnknownEducation(button){
+ if(educationBusy)return;
+ const job=button.closest('[data-job]')?.dataset.job;
+ educationFocus=job?{job}:{question:button.dataset.question};
+ if(route==='education')render();
+ else go('education');
+}
+function restoreEducationFocus(){
+ if(!educationFocus||route!=='education')return;
+ const {job,question}=educationFocus;
+ educationFocus=null;
+ const target=document.getElementById(job?'training-result-'+job:'unknown-question-'+question)
+  ||$('#unknown-education');
+ if(!target)return;
+ if(target.closest('#unknown-completed'))$('#unknown-completed > details').open=true;
+ const details=job?null:target.querySelector('details');
+ if(details)details.open=true;
+ target.scrollIntoView({block:'start'});
+ (details?.querySelector('summary')||target.querySelector('button'))?.focus({preventScroll:true});
+}
+function unknownEducationSection(questions,jobs){
+ const items=sharedPreviewEnabled()?[...questions,...previewData().questions]:questions;
+ const pending=items.filter(x=>x.status!=='resolved'&&!x.covered);
+ const completed=items.filter(x=>x.status==='resolved');
+ const reviews=new Map(jobs.filter(j=>j.state==='review'&&j.unknown).map(j=>[j.unknown,j]));
+ return `<div id="unknown-education">${card('미학습 질문',stack(
+  helperText('질문을 펼쳐 당시 AI 답변을 확인하고, 다음 상담에 쓸 답변을 교육하세요.')+
+  actionGroup(btn('알림 설정',"go('alerts')",'tertiary'))+
+  (pending.map(x=>unknownQuestionRow(x,reviews.get(x.id))).join('')||emptyState('확인할 질문이 없습니다.'))+
+  `<div id="unknown-completed">${accordion(`교육 완료 · ${completed.length}건`,stack(completed.map(x=>unknownQuestionRow(x)).join('')||emptyState('아직 교육을 완료한 질문이 없습니다.')))}</div>`
+ ))}</div>`;
+}
+async function alerts(){
+ const questions=(await api('/api/unknown')).filter(x=>x.status==='open'&&!x.covered);
+ const items=questions.map(x=>`<li class="line">${helperText(x.q)}${actionGroup(
+  `<button type="button" class="ui-button secondary ui-sm" data-question="${e(x.id)}" onclick="openUnknownEducation(this)">질문 확인하기</button>`
+ )}</li>`).join('');
+ return pageTop('알림 및 미학습 질문','업무 알림을 확인하고 수신 방법을 관리하세요.')+
+  card('미학습 질문 알림',stack(helperText(questions.length?'AI가 답변하지 못한 질문이 있어요.':'확인할 질문이 없습니다.')+
+   (items?`<ul class="ui-stack">${items}</ul>`:'')));
+}
 function localDate(iso){let d=new Date(iso),z=(route==='calendar'?calendarProfile?.timezone:null)||me?.settings.timezone||'Asia/Seoul';return new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}
 function localTime(iso){return new Intl.DateTimeFormat('ko-KR',{timeZone:(route==='calendar'?calendarProfile?.timezone:null)||me?.settings.timezone||'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso))}
 function dateKey(y,m,d){return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
@@ -1588,6 +2339,41 @@ function calendarList(bs){
  const matching=calendarFiltered(bs).filter(b=>range?calendarRangeContains(localDate(b.start)):localDate(b.start)===day);
  return `<h3 id="calendar-results-heading">${e(dateLabel)} 일정</h3>
   ${matching.map(bookingCard).join('')||emptyState('표시할 일정이 없습니다.',{icon:'calendar-days'})}`;
+}
+function calendarTimeline(bs){
+ const day=calendarRangeMode&&calendarRange?calendarRange.start:calendarDay();
+ const profile=calendarProfile||me.settings;
+ const minutes=clock=>{const [h,m]=clock.split(':').map(Number);return h*60+m;};
+ const format=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+ const intervals=calendarFiltered(bs).filter(b=>calendarPending(b)||['confirmed','completed'].includes(b.status)).flatMap(b=>{
+  const startDay=localDate(b.start),endDay=localDate(b.end);
+  if(startDay>day||endDay<day)return [];
+  const start=startDay<day?0:minutes(localTime(b.start))%1440;
+  const end=endDay>day?1440:minutes(localTime(b.end))%1440;
+  return end>start?[{start,end,status:b.status,pending:calendarPending(b)}]:[];
+ }).sort((a,b)=>a.start-b.start||a.end-b.end);
+ const min=Math.floor(intervals.reduce((n,b)=>Math.min(n,b.start),minutes(profile.open||'09:00'))/60)*60;
+ const max=Math.min(1440,Math.max(min+60,Math.ceil(intervals.reduce((n,b)=>Math.max(n,b.end),minutes(profile.close||'18:00'))/60)*60));
+ const hours=(max-min)/60,percent=m=>(m-min)*100/(max-min);
+ const dayLabel=new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'));
+ const label=b=>format(b.start)+'–'+format(b.end)+' · '+states[b.status];
+ return `<h3 id="calendar-timeline-heading">${e(dayLabel)} 시간대</h3>
+  ${helperText(calendarRangeMode&&calendarRange?'선택 기간의 첫날 · 1시간 눈금':'1시간 눈금 · 예약의 실제 시작·종료 시각 표시')}
+  <div class="calendar-timeline-scroll" tabindex="0" role="group" aria-label="시간대 눈금과 일정">
+   <div class="calendar-timeline-scale" style="--timeline-hours:${hours}" aria-hidden="true">
+    <div class="calendar-timeline-clock">${Array.from({length:hours+1},(_,i)=>`<span style="--timeline-start:${i*100/hours}%">${format(min+i*60)}</span>`).join('')}</div>
+    <div class="calendar-timeline-track">
+     ${Array.from({length:hours},()=>'<span class="calendar-timeline-hour"></span>').join('')}
+     ${intervals.map(b=>`<span class="calendar-timeline-block ${b.pending?'is-pending':''}" style="--timeline-start:${percent(b.start)}%;--timeline-end:${100-percent(b.end)}%" title="${e(label(b))}"></span>`).join('')}
+    </div>
+   </div>
+  </div>
+  <ul class="calendar-timeline-key" aria-label="시간표 범례">
+   <li><span class="calendar-timeline-swatch"></span>확정·완료</li>
+   <li><span class="calendar-timeline-swatch is-pending"></span>승인·결제 대기</li>
+   <li><span class="calendar-timeline-swatch is-empty"></span>표시 일정 없음</li>
+  </ul>
+  ${intervals.length?`<ul class="calendar-timeline-times" aria-label="예약 시간">${intervals.map(b=>`<li>${e(label(b))}</li>`).join('')}</ul>`:helperText('이 날짜에 표시할 일정이 없습니다.')}`;
 }
 function calendarTask(id,title,count,description,content,open){
  return `<details class="calendar-task" id="${id}" ${open?'open':''}>
@@ -1633,6 +2419,8 @@ function calendarChangeTasks(requests){
 function updateCalendarPanels(){
  const list=$('#calendar-results');
  if(list)list.innerHTML=calendarList(calendarRecords);
+ const timeline=$('#calendar-timeline');
+ if(timeline)timeline.innerHTML=calendarTimeline(calendarRecords);
  const pending=$('#calendar-booking-task');
  if(pending){
   const queue=calendarQueue(calendarRecords);
@@ -1688,7 +2476,7 @@ function previewData(){
   ['가격 안내','public',38,false,[['user','프로필 촬영 가격이 궁금합니다.'],['assistant','원하시는 촬영 유형과 인원을 알려주시면 등록된 가격 안내를 확인해 드리겠습니다.']]],
   ['AI 상담 후 직접 개입','public',5,true,[['user','예약 시간을 변경하고 싶어요.'],['assistant','변경 가능한 시간을 담당자가 확인하겠습니다.'],['staff','안녕하세요. 담당자입니다. 원하시는 시간을 알려주세요.'],['user','토요일 오후 3시 가능한가요?']]],
   ['담당자 직접 상담','public',9,true,[['user','기업 행사 촬영 견적을 요청합니다.'],['staff','안녕하세요. 행사 일정과 예상 인원을 알려주시면 확인하겠습니다.'],['user','다음 주 금요일, 30명입니다.']]]
- ].map(([name,kind,age,manual,history],i)=>{const activity=stamp-age*60,created=activity-(history.length-1)*60,id='preview-thread-'+i;const messages=history.map(([role,body],j)=>({id:'preview-message-'+i+'-'+j,role,body,created:created+j*60}));if(manual)sampleManualThreads.add(sampleModeKey(id));return {id,name,kind,source:'link',sample:true,preview:true,manual,status:'open',unread:1,created,activity,last:messages.at(-1).body,agent:'',paused_by:'',messages};});
+ ].map(([name,kind,age,manual,history],i)=>{const activity=stamp-age*60,created=activity-(history.length-1)*60,id='preview-thread-'+i;const messages=history.map(([role,body],j)=>({id:'preview-message-'+i+'-'+j,role,body,created:created+j*60}));if(manual)sampleManualThreads.add(sampleModeKey(id));return {id,name,kind,source:'link',sample:true,preview:true,manual,status:'open',unread:Number(sampleStartsUnread(id)),created,activity,last:messages.at(-1).body,agent:'',paused_by:'',messages};});
  const state={sampleThreads,bookings,questions,events,work,contacts:[{id:'preview-crm-1',name:'샘플 · 김고객',email:'',phone:'',notes:'가족 촬영 문의 · 담당자 확인 대기',threads:[]},{id:'preview-crm-2',name:'샘플 · 이고객',email:'',phone:'',notes:'프로필 촬영 예약 완료',threads:[]}],quoteItems:[{id:'preview-quote-1',name:'샘플 · 행사 촬영',price:350000,active:true}],quoteOffers:[{id:'preview-offer-1',amount:350000,items:[{name:'샘플 · 행사 촬영',quantity:1}],status:'draft'}],commerce:{enabled:true,products:[{id:'preview-product-1',sku:'DEMO-001',name:'샘플 · 프로필 촬영',variant:'기본',price:90000,stock:12,published:true,url:'',description:'촬영 상품 예시'}],orders:[{id:'preview-order-1',channel:'smartstore',reference:'DEMO-1001',product:'샘플 · 프로필 촬영',quantity:1,amount:90000,state:'preparing',carrier:'',tracking:''}],requests:[{id:'preview-request-1',kind:'exchange',channel:'smartstore',reference:'DEMO-1001',details:'샘플 · 상품 옵션 변경 요청',state:'pending',thread:''}]},email:{settings:{email:'',enabled:true},deliveries:[{status:'샘플 · 발송 완료',error:''},{status:'샘플 · 발송 대기',error:''}],live_enabled:false,auto_enabled:false},report:{settings:{frequency:'daily',enabled:true},worker_enabled:false,reports:[{period:'샘플 · 전일 상담 리포트',summary:{threads:12,resolved:8,unknown:2,messages:54}}]},push:{configured:false,live:false,devices:[],kinds:[],deliveries:[{created:stamp,status:'샘플 · 기기 알림 발송 완료'}]}};
  previewStateByAccount.set(key,state);return state;
 }
@@ -1742,7 +2530,10 @@ async function calendar(){
    <h2 id="calendar-lookup-heading">일정 조회</h2>
    ${calendarStatusFilters()}
    <div class="calendar-lookup-grid">
-    ${calendarGrid('db-calendar',helperText('날짜를 누르면 조회됩니다. 기간은 두 날짜를 선택하거나 드래그하세요.')+(hasPreviewBookings?actionGroup(btn('샘플 7일 일정 조회','showPreviewCalendarWeek()')):''))}
+    <div class="calendar-lookup-primary">
+     ${calendarGrid('db-calendar',helperText('날짜를 누르면 조회됩니다. 기간은 두 날짜를 선택하거나 드래그하세요.')+(hasPreviewBookings?actionGroup(btn('샘플 7일 일정 조회','showPreviewCalendarWeek()')):''))}
+     <section id="calendar-timeline" class="calendar-grid-panel calendar-timeline" aria-labelledby="calendar-timeline-heading">${calendarTimeline(bookings)}</section>
+    </div>
     <section id="calendar-results" class="calendar-grid-panel calendar-results" aria-labelledby="calendar-results-heading">${calendarList(bookings)}</section>
    </div>
   </section>
@@ -2025,10 +2816,56 @@ function bookingBlockFields(prefix,s){return `<div class="booking-block-list" id
 function addBookingBlock(prefix){const list=document.getElementById(prefix+'-blocked');if(list.children.length>=100){toast('최대 100개까지 등록할 수 있습니다.');return;}list.insertAdjacentHTML('beforeend',bookingBlockRow());list.lastElementChild.querySelector('[data-block-name]').focus();}
 function readBookingBlocks(prefix){return [...document.getElementById(prefix+'-blocked').querySelectorAll('[data-booking-block]')].map(row=>{const get=k=>row.querySelector('[data-block-'+k+']'),kind=get('kind').value,all=get('all').checked;const rule={name:get('name').value.trim(),kind,start:all?'00:00':get('start').value,end:all?'24:00':get('end').value};if(kind==='date'){rule.from=get('from').value;rule.to=get('to').value||rule.from;if(!rule.from||rule.from>rule.to)throw Error('예약 불가 날짜를 확인하세요.');}else{rule.days=[...row.querySelectorAll('[data-block-day]:checked')].map(x=>+x.value);if(!rule.days.length)throw Error('반복 요일을 선택하세요.');}if(!rule.start||!rule.end||rule.start>=rule.end)throw Error('예약 불가 시간을 확인하세요.');return rule;});}
 function bookingScheduleFields(prefix,s){const p=prefix?prefix+'-':'',closed=prefix?'bc-closed':'closed';return `<div class="booking-settings-form">${label('시간대',input(p+'tz',s.timezone))}<div class="booking-settings-grid">${label('영업 시작',input(p+'open',s.open,'time'))}${label('영업 종료',input(p+'close',s.close,'time'))}${label('기본 소요시간(분)',input(p+'duration',s.duration,'number'))}${label('예약 사이 여유(분)',input(p+'buffer',s.buffer,'number'))}</div><p class="label">정기 휴무 요일</p><div class="booking-weekdays">${['월','화','수','목','금','토','일'].map((x,i)=>`<label><input type="checkbox" class="${closed}" value="${i}" ${s.closed_days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div></div>`;}
-function bookingSettings(){const readOnly=!has('calendar');if(readOnly&&!freeFeaturePreview())return locked('calendar','일정표 권한이 필요합니다.');const s=me.settings;return (readOnly?previewNotice('calendar','예약 설정 체험'):'')+pageTop('예약 설정','AI가 고객 예약을 접수할 수 있는 조건을 설정합니다.')+bookingProductGuide()+card('고객 예약 알림',helperText('업체 공통 발송 조건과 이메일 추가 안내 문구를 설정합니다.')+actionGroup((has('email')||localBookingMessagePreview())?btn('기본 알림 설정','openBookingAlertDefaults()','primary'):btn('이메일 이용권 안내',"go('alerts')"),(has('email')||localBookingMessagePreview())?btn('전체 발송 기록','openBookingAlertHistory()'):''))+card('예약 가능 시간',bookingScheduleFields('',s))+card('예약 불가 일정',helperText('점심시간, 출장, 휴가 등 지정한 시간에는 신규 예약과 일정 변경이 차단됩니다. 기존 확정 예약은 유지됩니다.')+bookingBlockFields('main',s))+card('예약·결제 확인 연결',helperText('수신 이메일 검토 및 실제 예약 내역 확인 후 일정 반영을 지원합니다. 외부 API 자동 검증은 아직 연결되지 않았습니다. 고객 발언이나 캘린더만으로 결제를 확정하지 않습니다.')+actionGroup({keepSize:true},btn('판매·예약 채널 안내',"go('channels')"),btn('예약 이메일 설정','openBookingEmailSettings()'),btn('확인 대기 예약',"go('calendar')")))+card('예약 처리 방식',`<div class="booking-settings-form">${checkbox('payment-required','외부 결제 확인 후 확정',{checked:s.payment_required})}${label('예약 모드',select('booking-mode',[['manual','수동 승인 (자동화 이용 시)'],...(has('auto_booking')?[['auto','자동 확정']]:[]),['off','OFF']],s.modes.booking==='auto'&&!has('auto_booking')?'manual':s.modes.booking))}${helperText('고객 예약의 접수·자동 등록·확정은 AI 예약 자동화 이용권이 필요합니다. 직접 일정 관리는 무료입니다. 외부 결제가 필요한 예약은 고객이 결제했다고 말해도 확정되지 않으며 현재는 사업주가 실제 결제 내역을 확인해야 합니다.')}${actionFooter([btn('돌아가기',"go('calendar')"),btn('저장','saveBookingSettings()','primary')])}</div>`);}
-async function saveBookingSettings(){if(!requirePreviewAccess('calendar'))return;await act(async()=>{await api('/api/settings',{timezone:val('tz'),open:val('open'),close:val('close'),duration:+val('duration'),buffer:+val('buffer'),closed_days:[...document.querySelectorAll('.closed:checked')].map(x=>+x.value),blocked_times:readBookingBlocks('main'),payment_required:checked('payment-required'),modes:{booking:val('booking-mode')}},'PATCH');await refresh();toast('예약 설정 저장');go('calendar')})}
+function bookingSettings(){const readOnly=!has('calendar');if(readOnly&&!freeFeaturePreview())return locked('calendar','일정표 권한이 필요합니다.');const s=me.settings;return (readOnly?previewNotice('calendar','예약 설정 체험'):'')+pageTop('예약 설정','AI가 고객 예약을 접수할 수 있는 조건을 설정합니다.')+bookingProductGuide()+card('고객 예약 알림',helperText('업체 공통 발송 조건과 이메일 추가 안내 문구를 설정합니다.')+actionGroup((has('email')||localBookingMessagePreview())?btn('기본 알림 설정','openBookingAlertDefaults()','primary'):btn('이메일 이용권 안내',"go('alerts')"),(has('email')||localBookingMessagePreview())?btn('전체 발송 기록','openBookingAlertHistory()'):''))+card('예약 가능 시간',bookingScheduleFields('',s))+card('예약 불가 일정',helperText('점심시간, 출장, 휴가 등 지정한 시간에는 신규 예약과 일정 변경이 차단됩니다. 기존 확정 예약은 유지됩니다.')+bookingBlockFields('main',s))+card('예약·결제 확인 연결',helperText('수신 이메일 검토 및 실제 예약 내역 확인 후 일정 반영을 지원합니다. 외부 API 자동 검증은 아직 연결되지 않았습니다. 고객 발언이나 캘린더만으로 결제를 확정하지 않습니다.')+actionGroup({keepSize:true},btn('판매·예약 채널 안내',"go('channels')"),btn('예약 이메일 설정','openBookingEmailSettings()'),btn('확인 대기 예약',"go('calendar')")))+card('예약 처리 방식',`<div class="booking-settings-form">${checkbox('payment-required','외부 결제 확인 후 확정',{checked:s.payment_required})}${checkbox('external-booking-confirmation','카카오·네이버 채팅에서 예약 확인 받기',{checked:!!s.external_booking_confirmation})}${label('예약 모드',select('booking-mode',[['manual','수동 승인 (자동화 이용 시)'],...(has('auto_booking')?[['auto','자동 확정']]:[]),['off','OFF']],s.modes.booking==='auto'&&!has('auto_booking')?'manual':s.modes.booking))}${helperText('고객 예약의 접수·자동 등록·확정은 AI 예약 자동화 이용권이 필요합니다. 직접 일정 관리는 무료입니다. 외부 결제가 필요한 예약은 고객이 결제했다고 말해도 확정되지 않으며 현재는 사업주가 실제 결제 내역을 확인해야 합니다.')}${actionFooter([btn('돌아가기',"go('calendar')"),btn('저장','saveBookingSettings()','primary')])}</div>`);}
+async function saveBookingSettings(){if(!requirePreviewAccess('calendar'))return;await act(async()=>{await api('/api/settings',{timezone:val('tz'),open:val('open'),close:val('close'),duration:+val('duration'),buffer:+val('buffer'),closed_days:[...document.querySelectorAll('.closed:checked')].map(x=>+x.value),blocked_times:readBookingBlocks('main'),payment_required:checked('payment-required'),external_booking_confirmation:checked('external-booking-confirmation'),modes:{booking:val('booking-mode')}},'PATCH');await refresh();toast('예약 설정 저장');go('calendar')})}
 function formFields(fs,prefix){return fs.map(f=>label(f.label+(f.required?' *':''),f.type==='select'?select(prefix+f.key,(f.options||[]).map(x=>[x,x]),''):f.type==='boolean'?select(prefix+f.key,[['','선택'],['예','예'],['아니오','아니오']],''):input(prefix+f.key,'',f.type==='phone'?'tel':f.type==='number'?'number':f.type==='date'?'date':f.type==='time'?'time':'text'))).join('')}
 function payload(fs,prefix){return Object.fromEntries(fs.map(f=>[f.key,val(prefix+f.key)]))}
+function consultationBookingAction(t){
+ return has('calendar')&&!t.sample&&t.kind!=='test' ? btn('이 상담을 일정에 넣기','openConsultationBooking()') : '';
+}
+async function openConsultationBooking(){
+ if (!has('calendar') || !threadId) return;
+ const id=threadId;
+ await act(async()=>{
+  const detail=await api('/api/inbox/'+enc(id));
+  if (id!==threadId || detail.sample || detail.kind==='test') return;
+  const agent=detail.agent||'';
+  const path=agent?'/api/brand-calendar/'+enc(agent)+'/bookings':'/api/bookings';
+  const settings=agent?(await api('/api/brand-calendar/'+enc(agent))).settings:me.settings;
+  const draft=detail.consultation?.booking_draft||{};
+  if (id!==threadId) return;
+  const start=draft.date&&draft.time?draft.date+'T'+draft.time:'';
+  const dialog=modal('이 상담을 일정에 넣기',stack(
+   helperText('상담에서 확인한 예약 정보를 채웠어요. 고객이 동의한 시간과 필수 정보를 확인한 뒤 등록하세요.')+
+   label('업체 현지 시작 일시',input('consult-booking-start',start,'datetime-local'))+
+   label('담당자',select('consult-booking-resource',settings.resources.map(r=>[r.id,r.name]),'default'))+
+   formFields(settings.fields,'consult-booking-')+
+   (settings.payment_required?checkbox('consult-booking-paid','외부 결제 내역을 직접 확인했습니다.'):'')+
+   actionFooter(['<button type="button" class="ui-button primary" data-consult-booking-save>일정 등록</button>'],{divided:false})
+  ),{headerClose:true,canClose:()=>!dialog?.querySelector('[data-consult-booking-save]')?.disabled});
+  if (!dialog) return;
+  for (const field of settings.fields) {
+   const value=draft.payload?.[field.key];
+   if (value!=null) document.getElementById('consult-booking-'+field.key).value=value;
+  }
+  const save=dialog.querySelector('[data-consult-booking-save]');
+  save.addEventListener('click',async()=>{
+   if (save.disabled) return;
+   save.disabled=true;
+   save.setAttribute('aria-busy','true');
+   await act(async()=>{
+    const booking=await api(path,{start:val('consult-booking-start'),resource:val('consult-booking-resource'),
+     payload:payload(settings.fields,'consult-booking-'),version:settings.template_version,paid:$('#consult-booking-paid')?.checked||false,thread:id});
+    save.disabled=false;
+    modalDismissals.get(dialog)?.();
+    await render();
+    toast(booking.status==='pending_payment'?'일정 등록 완료 · 결제 확인 대기':'일정을 등록했어요.');
+   });
+   save.disabled=false;
+   save.removeAttribute('aria-busy');
+  });
+ });
+}
 function manualBooking(){let s=calendarProfile||me.settings;modal('수동 일정 등록',label('업체 현지 시작 일시',input('manual-start','','datetime-local'))+label('담당자',select('manual-resource',resources().map(r=>[r.id,r.name]),'default'))+formFields(s.fields,'manual-')+(s.payment_required?'<label><input type="checkbox" class="check" id="manual-paid"> 결제 확인 완료</label>':'')+btn('일정 등록','submitManual()','primary'))}
 async function submitManual(){if(!has('calendar')&&freeFeaturePreview()){const start=val('manual-start');if(!start)return toast('일시를 선택하세요.');const fields=(calendarProfile||me.settings).fields;const p=payload(fields,'manual-');const d=new Date(start);previewData().bookings.push({id:'preview-booking-'+crypto.randomUUID(),sample:true,preview:true,status:'confirmed',start:d.toISOString(),end:new Date(d.getTime()+3600000).toISOString(),resource:val('manual-resource'),fields,payload:p,paid:$('#manual-paid')?.checked||false});$('.modal')?.remove();toast('샘플 일정 등록 완료');render();return;}if(!requirePreviewAccess('calendar'))return;await act(async()=>{await api(calendarBookingPath(),{start:val('manual-start'),resource:val('manual-resource'),payload:payload((calendarProfile||me.settings).fields,'manual-'),version:(calendarProfile||me.settings).template_version,paid:$('#manual-paid')?.checked||false});$('.modal').remove();render()})}
 let activeForm=null,activeDraft=null;
@@ -2041,14 +2878,23 @@ async function requestPublicBookingEmail(){
  await act(async()=>{if(!checked('public-booking-email-consent'))throw Error('이메일 수신에 동의해 주세요.');const ctx=publicBookingMailContext;if(!ctx||ctx.token!==chatSession)throw Error('예약 정보를 다시 확인해 주세요.');const r=await api('/api/customer/bookings/'+enc(ctx.id)+'/email',{token:ctx.token,confirmation:ctx.confirmation,email:val('public-booking-email').trim(),consent:true});const target=$('#customer-booking-email-option');if(target)target.innerHTML=helperText(r.demo?'모의 주소 확인 요청이 등록되었습니다. 실제 이메일은 발송되지 않습니다.':'주소 확인 요청이 등록되었습니다. 받은 이메일의 확인 링크를 승인하면 예약 안내를 받을 수 있습니다.');});
 }
 async function customers(){let keys=['crm','quote','tasks','leads','complaints'];let brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available):[];if(crmAgent&&!brands.some(x=>x.id===crmAgent))crmAgent='';let archived=brands.some(x=>x.id===crmAgent&&x.archived),a=keys.filter(has),preview=freeFeaturePreview()&&!a.length;let list=a.length?await api(workPath()):[];let stats=has('stats')?await api('/api/stats'):null;if(preview){a=keys;list=previewData().work;}else if(me.sample_tools&&sharedPreviewEnabled()&&!crmAgent){list=list.concat(previewData().work.filter(x=>a.includes(x.kind)));}return pageTop('고객·업무 관리','업무 요청을 정리하고 진행 상태를 관리합니다.')+brandSelect('work-brand',brands,crmAgent,'crmAgent=this.value;render()')+(preview?previewNotice('crm','고객·업무 관리 화면 체험'):'')+(a.length?card('업무 등록',`${archived?'<p>보관된 브랜드 · 업무 조회만 가능</p>':`${label('분류',select('work-kind',a.map(k=>[k,cfg.catalog.addons.find(x=>x.id===k).name]),a[0]))}${label('제목',input('work-title'))}${label('내용',ta('work-detail'))}${btn('등록',"act(async()=>{if(!requirePreviewAccess(val('work-kind')))return;await api('/api/work',{agent:crmAgent,kind:val('work-kind'),title:val('work-title'),details:val('work-detail')});render()})",'primary')}`}${list.map(x=>`<div class="line${sampleRecord(x)?' sample-record':''}"><b>${e(sampleTitle(x.title,sampleRecord(x)))}</b><p>${e(x.details)}</p><small>${e(states[x.status])}</small>${x.preview?btn(x.status==='resolved'?'다시 열기':'완료 체험',`previewWorkAction('${x.id}','${x.status==='resolved'?'open':'resolved'}')`):x.sample?btn('연결된 상담 보기',`openSampleThread('${x.sample_thread}')`):archived?'':actionGroup({keepSize:true},btn('수정',`workEdit('${x.id}')`),btn('삭제',`workDelete('${x.id}',this)`))+(x.status==='open'?btn('완료',`act(async()=>{await api(workPath('${x.id}'),{});render()})`):'')}</div>`).join('')}`):locked('crm','고객 및 업무 기록을 관리합니다.'))+(has('crm')||preview?await crmPanel():'')+(has('leads')||preview?await leadPanel(archived):'')+(has('quote')||preview?await quotePanel(list,archived):'')+(stats?card('계정 전체 상담 통계',`<p>상담 ${stats.threads}건 · 메시지 ${stats.messages}개 · 미학습 ${stats.unknown}건</p>`):(freeFeaturePreview()?previewNotice('stats','상담 통계 화면 체험')+card('계정 전체 상담 통계','<p>상담 —건 · 메시지 —개 · 미학습 —건</p>'):locked('stats','상담 건수와 미학습 질문을 확인합니다.')))+(has('export')?card('계정 상담 기록 다운로드','<p class="muted">상담은 계정 전체, 고객 및 업무는 기본 브랜드 기준입니다.</p><a href="/api/export">엑셀로 저장</a>'):(freeFeaturePreview()?card('계정 상담 기록 다운로드',helperText('상담은 계정 전체, 고객 및 업무는 기본 브랜드 기준입니다.')+btn('엑셀로 저장',"CSAISetup.preview('export')")):locked('export','상담 내역을 엑셀 파일로 저장합니다.')))}
+function naverConnectionBadge(connection){
+ if(!connection?.saved)return '';
+ return statusBadge('연동 설정 완료','success')+
+  (connection.active?'':statusBadge('실제 수신 대기','neutral'));
+}
 async function channels(){
-  const modes=await api('/api/consultation-mode');
+  const [modes,naver,kakao]=await Promise.all([
+   api('/api/consultation-mode'),
+   has('naver')?api('/api/integrations/channels/naver').catch(()=>null):null,
+   has('kakao')?api('/api/integrations/channels/kakao').catch(()=>null):null,
+  ]);
   const addon=k=>cfg.catalog.addons.find(a=>a.id===k),price=k=>money(addon(k)?.price||0);
   const items=[
     {k:'chat',name:'전용 웹 채팅',desc:'전용 상담 링크 및 QR코드',icon:'message-circle',action:'관리',click:"go('preview')",price:'기본 포함'},
-    {k:'naver',name:'네이버 톡톡',desc:'네이버 고객 상담 채널',logo:'naver-n',action:has('naver')?'연동 설정':'상세 안내',click:has('naver')?"liveChannelModal('naver')":"channelHelp('naver')",price:'월 '+price('naver')},
-    {k:'kakao',name:'카카오 AI 챗봇',desc:'카카오톡에서도 교육한 CS AI 상담사가 상담 · AI 기록 조회 · CS AI 수동 발송 불가',logo:'kakao-talk',action:has('kakao')?'연동 설정':'상세 안내',click:has('kakao')?"liveChannelModal('kakao')":"channelHelp('kakao')",price:'월 '+price('kakao')},
-    {k:'kakao_consult',name:'카카오 상담톡 (비즈니스 채널용)',desc:'CS AI에서 AI와 담당자가 고객에게 답변합니다. 카카오 비즈니스 채널 인증과 공식 딜러사 계약이 필요합니다.',logo:'kakao-talk',action:'연동 신청',click:'openKakaoConsultRequest()',price:'준비 중 · 외부 비용 별도'},
+    {k:'naver',name:'네이버 톡톡',desc:'네이버 고객 상담 채널',logo:'naver-n',action:has('naver')?(naver?.saved?'연동 수정':'연동 설정'):'상세 안내',click:has('naver')?"liveChannelModal('naver')":"channelHelp('naver')",price:'월 '+price('naver')},
+    {k:'kakao',name:'카카오 AI 챗봇',desc:'카카오톡에서 AI가 자동 답장해요. 담당자 답장은 카카오 채널 관리자센터에서 해요.',logo:'kakao-talk',action:has('kakao')?(kakao?.saved?'연동 수정':'연동 설정'):'상세 안내',click:has('kakao')?"liveChannelModal('kakao')":"channelHelp('kakao')",price:'월 '+price('kakao')},
+    {k:'kakao_consult',name:'카카오 상담톡',desc:'담당자가 CS AI 통합 상담함에서 카카오 고객과 직접 메시지를 주고받는 연동이에요. 비즈니스 채널 인증과 공식 딜러사 계약이 필요해요.',logo:'kakao-talk',action:'연동 신청',click:'openKakaoConsultRequest()',price:'준비 중 · 외부 비용 별도'},
     {k:'telegram',guide:'https://core.telegram.org/bots/api',name:'텔레그램 봇',desc:'개인 채팅 텍스트 상담',logo:'channel-telegram',action:'연결 설정',click:'telegramModal()',price:'서버 활성화 및 봇 인증 필요'},
     {k:'line',guide:'https://developers.line.biz/en/docs/messaging-api/overview/',name:'LINE 공식 계정',desc:'개인 텍스트 상담 수신 및 답장 토큰 기반 응답',logo:'channel-line',action:'연결 설정',click:'lineModal()',price:'유료 푸시 발송 없음'},
     {k:'instagram',guide:'https://developers.facebook.com/documentation/business-messaging/instagram-messaging/',name:'인스타그램 DM',desc:'전문 계정 메시지 수신 전용',logo:'channel-instagram',action:'연결 설정',click:'instagramModal()',price:'Meta 앱 승인 및 서명 검증 필요'},
@@ -2062,8 +2908,20 @@ async function channels(){
     {k:'discord',name:'Discord',desc:'공식 봇 · 서버 및 DM 권한',logo:'channel-discord',guide:'https://discord.com/developers/docs/intro',price:'연동 준비 중'},
     {k:'gmail',name:'Gmail',desc:'이메일 수신·답장 · Google OAuth 권한',logo:'channel-gmail',guide:'https://developers.google.com/workspace/gmail/api/guides',price:'연동 준비 중'},
   ];
+  const rows=items.map(x=>{
+   const guide=x.guide?`<a class="ui-button secondary ui-sm" href="${e(x.guide)}" target="_blank" rel="noopener noreferrer">공식 안내</a>`:'';
+   return `<div class="channel-item">
+    <span class="channel-icon ${x.k}" aria-hidden="true">${x.logo?`<img src="/assets/${x.logo}.svg" alt="">`:uiIcon(x.icon)}</span>
+    <div class="channel-info"><strong>${e(x.name)}</strong><span>${e(x.desc)}</span><small class="${x.k==='chat'?'included':''}">${e(x.price)}</small>
+    </div>
+    ${actionGroup({keepSize:true},guide,
+     x.k==='naver'?`<span data-naver-connection role="status">${naverConnectionBadge(naver)}</span>`:'',
+     x.k==='kakao'&&has('kakao')?`<span data-kakao-connection role="status">${kakao?.saved?statusBadge(kakaoConnectionLabel(kakao),kakao.active&&kakao.verified?'success':'neutral'):''}</span>`:'',
+     x.click?btn(x.action,x.click,((x.k==='naver'&&naver?.saved)||(x.k==='kakao'&&kakao?.saved))?'primary ui-sm':'ui-sm'):'')}
+   </div>`;
+  }).join('');
   const pack=addon('channels');
-  return pageTop('외부 채널 연동','나의 클론 상담사를 원하는 채널에 배치하세요.')+card('채널 상담 모드',consultationControls(modes,[],true))+`<section class="card app-card assistance-strip" aria-labelledby="assistance-title">${inline('<h2 id="assistance-title">연동 대행</h2>'+helperText('월 구독 후 신청 · 1회 요금 · '+assistancePrices())+actionGroup({keepSize:true},btn('대행 항목 선택','openAssistance()'),me.operator?btn('대행 접수함','assistanceQueue()'):''))}</section>`+`<section class="channel-panel"><h2>상담 채널 연결</h2><p class="channel-intro">고객이 편한 곳에서 CS AI 상담사를 만나도록 설정하세요.</p><div class="channel-list">${items.map(x=>`<div class="channel-item"><span class="channel-icon ${x.k}" aria-hidden="true">${x.logo?`<img src="/assets/${x.logo}.svg" alt="">`:uiIcon(x.icon)}</span><div class="channel-info"><strong>${e(x.name)}</strong><span>${e(x.desc)}</span><small class="${x.k==='chat'?'included':''}">${e(x.price)}</small>${x.guide&&x.click?`<a href="${e(x.guide)}" target="_blank" rel="noopener noreferrer">공식 안내</a>`: ''}</div>${x.click?`<button class="channel-action" onclick="${x.click}">${e(x.action)}</button>`:`<a class="channel-action" href="${e(x.guide)}" target="_blank" rel="noopener noreferrer">공식 안내</a>`}</div>${cfg.demo&&has(x.k)&&['naver','kakao'].includes(x.k)?`<div class="channel-test">${btn('메시지 테스트',`channelModal('${x.k}')`)}</div>`:''}`).join('')}</div></section>${salesBookingChannels()}<section class="channel-bundle"><strong>${e(pack.name)}</strong><p><b>월 ${money(pack.price)}</b> <s>월 ${money(addon('naver').price+addon('kakao').price)}</s></p><span>두 채널을 함께 이용할 때 매월 ${money(addon('naver').price+addon('kakao').price-pack.price)} 할인</span>${btn('통합 연동 자세히 보기',"go('addons')")}</section>`+card('채널 발송 관리',btn('처리 대기·실패·미확인','showDeliveryIssues()'))}
+  return pageTop('외부 채널 연동','나의 클론 상담사를 원하는 채널에 배치하세요.')+card('채널 상담 모드',consultationControls(modes,[],true))+`<section class="card app-card assistance-strip" aria-labelledby="assistance-title">${inline('<h2 id="assistance-title">연동 대행</h2>'+helperText('월 구독 후 신청 · 1회 요금 · '+assistancePrices())+actionGroup({keepSize:true},btn('대행 항목 선택','openAssistance()'),me.operator?btn('대행 접수함','assistanceQueue()'):''))}</section>`+`<section class="channel-panel"><h2>상담 채널 연결</h2><p class="channel-intro">고객이 편한 곳에서 CS AI 상담사를 만나도록 설정하세요.</p><div class="channel-list">${rows}</div></section>${salesBookingChannels()}<section class="channel-bundle"><strong>${e(pack.name)}</strong><p><b>월 ${money(pack.price)}</b> <s>월 ${money(addon('naver').price+addon('kakao').price)}</s></p><span>두 채널을 함께 이용할 때 매월 ${money(addon('naver').price+addon('kakao').price-pack.price)} 할인</span>${btn('통합 연동 자세히 보기',"go('addons')")}</section>`+card('채널 발송 관리',btn('처리 대기·실패·미확인','showDeliveryIssues()'))}
 const salesBookingPlatforms=[
   ['네이버 스마트스토어','주문·결제 상태 조회','공식 주문 API','api','https://apicenter.commerce.naver.com/'],
   ['쿠팡','판매자 주문 조회','공식 주문 API','api','https://developers.coupang.com/ko/api'],
@@ -2122,7 +2980,19 @@ async function openAssistance(resume=false){
  await act(async()=>{
   assistOptions=await api('/api/billing/assistance');
   if(resume&&assistOptions.active&&assistSelection().length){assistForm();return}
-  modal('연동 대행', '<fieldset class="ui-fieldset"><legend>대행할 항목</legend>'+Object.entries(assistNames).map(([k,name])=>checkbox('assist-'+k,name+' · '+money(assistOptions.fees[k]),{checked:assistSelection().includes(k)})).join('')+'</fieldset><div id="assist-total" aria-live="polite"></div>'+helperText('월 구독자 전용 서비스입니다. 채널 이용료는 별도입니다.')+flowActions(btn(assistOptions.active?'신청서 작성하기':'월 구독 후 신청하기','assistNext()','primary')));
+  const selected=assistSelection();
+  const custom=setupConsultationTypes.custom;
+  modal('연동 대행',stack(
+   section('assist-full-heading','전체 설정 대행 추천',stack(
+    helperText(custom.title+' · '+custom.price+'. AI 교육, 채널 연동, 업무 자동화 설정을 함께 상담해요.')+
+    actionGroup(btn('전체 설정 대행 상담',"openSetupConsultation('custom')",'primary'))
+   ))+
+   '<fieldset class="ui-fieldset"><legend>개별 연동 대행</legend>'+
+    Object.entries(assistNames).map(([k,name])=>checkbox('assist-'+k,name+' · '+money(assistOptions.fees[k]),{checked:selected.includes(k)})).join('')+
+   '</fieldset><div id="assist-total" aria-live="polite"></div>'+
+   helperText('개별 대행은 월 구독 후 신청할 수 있어요. 채널 이용료는 별도예요.')+
+   actionGroup(btn(assistOptions.active?'개별 대행 신청서 작성':'월 구독 후 개별 대행 신청','assistNext()'))
+  ),{headerClose:true});
   for(const k of Object.keys(assistNames))$('#assist-'+k).onchange=assistTotal;
   assistTotal();
  });
@@ -2130,8 +3000,7 @@ async function openAssistance(resume=false){
 function assistTotal(){
  const keys=Object.keys(assistNames).filter(k=>checked('assist-'+k));
  sessionStorage.setItem('assist-items:'+me.slug,JSON.stringify(keys));
- const discount=assistOptions.discounts[keys.length];
- $('#assist-total').textContent='묶음 할인 '+money(discount)+' · 1회 대행료 '+money(keys.reduce((n,k)=>n+assistOptions.fees[k],0)-discount);
+ $('#assist-total').textContent='1회 대행료 '+money(keys.reduce((n,k)=>n+assistOptions.fees[k],0));
 }
 function assistNext(){
  if(!assistSelection().length){toast('대행할 항목을 선택하세요.');return}
@@ -2163,8 +3032,8 @@ const setupConsultationTypes={
  custom:{title:'맞춤 컨설팅 및 구축 대행',price:'100만 원부터',intro:'사장님과 함께 사업 운영 방식을 설계하고 구현합니다.',items:['기본 구축 대행 전체 포함','사업 운영 과정 분석, 상담 자료 정리 및 맞춤 AI 교육','견적·예약·취소 등 상황별 응대 및 예외 처리 기준 설계','맞춤 업무 자동화 설계 및 시나리오별 검수']},
  undecided:{title:'상담 후 결정',price:'',intro:'어떤 구축이 적합한지 상담을 통해 안내받습니다.',items:[]}
 };
-function openSetupConsultation(){
- const options=Object.entries(setupConsultationTypes).map(([key,o])=>`<label class="setup-consultation-option"><input type="radio" name="setup_type" value="${e(key)}" required><span><strong>${e(o.title)}${o.price?' · '+e(o.price):''}</strong><small>${e(o.intro)}</small>${o.items.length?'<ul>'+o.items.map(item=>'<li>'+e(item)+'</li>').join('')+'</ul>':''}</span></label>`).join('');
+function openSetupConsultation(selected=''){
+ const options=Object.entries(setupConsultationTypes).map(([key,o])=>`<label class="setup-consultation-option"><input type="radio" name="setup_type" value="${e(key)}"${key===selected?' checked':''} required><span><strong>${e(o.title)}${o.price?' · '+e(o.price):''}</strong><small>${e(o.intro)}</small>${o.items.length?'<ul>'+o.items.map(item=>'<li>'+e(item)+'</li>').join('')+'</ul>':''}</span></label>`).join('');
  modal('초기 세팅 대행 상담',`<form class="ui-flow-body" onsubmit="event.preventDefault();submitSetupConsultation(this)">
    <fieldset class="setup-consultation-options"><legend>희망 구축 유형을 선택하세요</legend>${options}</fieldset>
    ${helperText('표시 금액은 시작 견적입니다. 최종 비용은 업무 범위와 난이도에 따라 결정되며, 구독료·교육 크레딧·외부 서비스 비용 및 미지원 기능의 별도 개발비는 포함되지 않습니다.')}
@@ -2185,16 +3054,72 @@ async function submitSetupConsultation(form){
   modal('상담 신청 완료',helperText(option.title+' 상담 신청이 접수되었습니다. 담당자가 신청 내용을 확인하고 입력하신 번호로 연락드립니다.'));
  })}finally{button.disabled=false}
 }
+const setupConsultationQueuePath='/api/billing/setup-consultations/queue';
+const channelAssistanceQueuePath='/api/billing/assistance/queue';
+const messageVerificationQueuePath='/api/operator/message-notifications';
+function setupConsultationRecords(consults){
+ return consults.map(x=>`<div class="line ui-stack ui-stack-compact">
+  <strong>${e(x.slug)}</strong>
+  ${helperText(x.phone+' · '+new Date(x.created*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}))}
+  <p>${e(x.needs)}</p>
+ </div>`).join('')||emptyState('접수된 전화 상담 신청이 없습니다.');
+}
+function channelAssistanceRecords(orders,fromDashboard=false){
+ return orders.map(o=>`<div class="line ui-stack ui-stack-compact">
+  <strong>${o.sample?'샘플 · ':''}${o.status==='review'?'확인 요청':'대행 접수 완료'}</strong>
+  ${helperText(o.items.email)}
+  <ul>${Object.entries(o.items.details).map(([k,f])=>`<li>${e(assistNames[k])} · ${e([f.reference,f.access,f.platform||f.existing].join(' · '))}</li>`).join('')}</ul>
+  ${!o.sample&&o.status==='review'?actionGroup(btn('결제 가능으로 변경',`approveChannelAssistance('${o.id}',${fromDashboard})`)):''}
+ </div>`).join('')||emptyState('접수된 채널 연동 대행 신청이 없습니다.');
+}
+async function approveChannelAssistance(id,fromDashboard){
+ await act(async()=>{
+  await api('/api/billing/assistance/'+enc(id)+'/approve',{});
+  if(fromDashboard)await render();
+  else await assistanceQueue();
+ });
+}
 async function assistanceQueue(){
- await act(async()=>{const [orders,consults]=await Promise.all([api('/api/billing/assistance/queue'),api('/api/billing/setup-consultations/queue')]);
- modal('대행 접수함',consults.map(x=>card('전체 세팅 상담 · '+e(x.slug),helperText(x.phone)+'<p>'+e(x.needs)+'</p>')).join('')+orders.map(o=>card((o.sample?'샘플 · ':'')+(o.status==='review'?'확인 요청':'대행 접수 완료'),helperText(o.items.email)+'<ul>'+Object.entries(o.items.details).map(([k,f])=>'<li>'+e(assistNames[k])+' · '+e([f.reference,f.access,f.platform||f.existing].join(' · '))+'</li>').join('')+'</ul>'+(!o.sample&&o.status==='review'?btn('결제 가능으로 변경',`act(async()=>{await api('/api/billing/assistance/${o.id}/approve',{});await assistanceQueue()})`):''))).join('')||helperText('접수된 신청이 없습니다.'));});
+ await act(async()=>{
+  const [orders,consults]=await Promise.all([api(channelAssistanceQueuePath),api(setupConsultationQueuePath)]);
+  modal('대행 접수함',stack(
+   section('assist-queue-consultations','전체 세팅 상담',setupConsultationRecords(consults))+
+   section('assist-queue-channels','외부 채널 연동 대행',channelAssistanceRecords(orders)),
+   {gap:'sections'}));
+ });
 }
-function assistEntry(channel){
- return btn('연동 대행 알아보기',`sessionStorage.setItem('assist-items:'+me.slug,JSON.stringify(['${channel}']));openAssistance()`);
+async function operatorDashboardInbox(){
+ const queues=[
+  {title:'초기 세팅 전화 상담',path:setupConsultationQueuePath,render:setupConsultationRecords,open:true},
+  {title:'외부 채널 연동 대행',path:channelAssistanceQueuePath,render:orders=>channelAssistanceRecords(orders,true),
+   summary:orders=>`검토 대기 ${orders.filter(o=>o.status==='review').length}건 · 전체 ${orders.length}건`},
+  {title:'업무 알림 번호 확인',path:messageVerificationQueuePath,render:messageVerificationRecords,
+   summary:rows=>`확인 필요 ${rows.filter(x=>!x.verified).length}건 · 전체 ${rows.length}건`},
+ ];
+ const results=await Promise.allSettled(queues.map(q=>api(q.path)));
+ const sections=queues.map((q,i)=>{
+  const result=results[i];
+  if(result.status==='rejected')return accordion(q.title+' · 불러오기 실패',
+   stack(helperText('이 목록을 불러오지 못했습니다.')+actionGroup(btn('다시 불러오기','render()'))),{open:true});
+  const records=q.path===channelAssistanceQueuePath?result.value.filter(o=>!o.sample):result.value;
+  return accordion(q.title+' · '+(q.summary?.(records)||records.length+'건'),q.render(records),{open:q.open});
+ });
+ return card('운영자 통합 접수함',stack(sections.join('')));
 }
-function channelSetupGuide(channel){
- const steps=channel==='naver'?['톡톡 파트너센터의 연동 관리에서 챗봇 API를 신청하세요.','파트너 ID와 보내기 API 인증키를 아래에 입력하고 저장하세요.','저장 후 표시되는 수신 주소를 네이버의 이벤트 받을 URL에 등록하세요.']:['카카오 챗봇 관리자센터에서 내 채널에 연결할 봇을 선택하세요.','봇 ID를 아래에 입력하고 저장한 뒤 표시되는 스킬 URL을 복사하세요.','카카오에서 스킬 URL을 등록하고 폴백 블록의 응답을 스킬 데이터로 설정한 뒤 배포하세요.'];
- return '<ol>'+steps.map(x=>'<li>'+e(x)+'</li>').join('')+'</ol>'+assistEntry(channel);
+function channelConnectionModal(channel,title,body,options={}){
+ const fee=cfg.catalog.assistance.fees[channel];
+ const full=setupConsultationTypes.custom;
+ const individual=fee?btn('개별 채널 연동 · '+money(fee),`sessionStorage.setItem('assist-items:'+me.slug,JSON.stringify(['${channel}']));openAssistance()`):'';
+ const assistance=actionGroup({keepSize:true},btn('풀패키지 연동 대행 · '+full.price,"openSetupConsultation('custom')"),individual);
+ const internalTest=cfg.demo&&['naver','kakao'].includes(channel)&&has(channel)
+  ?accordion('고급',helperText('CS AI 응답만 확인합니다. 실제 채널 수신·발송은 해당 채널에서 확인하세요.')+
+    actionGroup(btn('내부 응답 테스트',`channelModal('${channel}')`))):'';
+ return modal(title,stack(assistance+body+internalTest),{...options,className:'channel-connection-modal',headerClose:true});
+}
+function channelUrlRow(fieldId, title, url, ...actions){
+ return `<div class="ui-field"><label class="label" for="${e(fieldId)}">${e(title)}</label>`+
+  `<div class="ui-inline channel-url-row"><input id="${e(fieldId)}" type="text" readonly value="${e(url)}">`+
+  actionGroup({keepSize:true},...actions)+'</div></div>';
 }
 function widgetCodeModal(){
  const src=e(location.origin+'/widget/'+enc(me.slug));
@@ -2210,19 +3135,33 @@ function widgetCodeModal(){
 </style>
 <details id="${id}"><summary><span class="csai-widget-open">고객 상담</span><span class="csai-widget-close">상담창 닫기</span></summary><iframe src="${src}" title="AI 고객센터" loading="lazy"></iframe></details>`;
  const inlineCode=`<iframe src="${src}" title="AI 고객센터" width="380" height="650" style="border:0;max-width:100%"></iframe>`;
- modal('홈페이지 위젯 코드',helperText('PC는 우측 하단, 모바일은 전체 화면으로 열리는 채팅 위젯입니다. 사이트의 HTML 삽입 영역에서 스타일과 iframe을 허용해야 합니다.')+assistEntry('web')+label('팝업 위젯 코드',ta('widget-code',floating))+copyButton('팝업 코드 복사','widget-code')+accordion('기존 페이지 삽입형 코드',label('삽입 코드',ta('widget-inline-code',inlineCode))+copyButton('삽입 코드 복사','widget-inline-code')));
+ channelConnectionModal('web','홈페이지 위젯 코드',helperText('PC는 우측 하단, 모바일은 전체 화면으로 열리는 채팅 위젯입니다. 사이트의 HTML 삽입 영역에서 스타일과 iframe을 허용해야 합니다.')+label('팝업 위젯 코드',ta('widget-code',floating))+copyButton('팝업 코드 복사','widget-code')+accordion('기존 페이지 삽입형 코드',label('삽입 코드',ta('widget-inline-code',inlineCode))+copyButton('삽입 코드 복사','widget-inline-code')));
 }
-function channelHelp(k){let a=cfg.catalog.addons.find(x=>x.id===k);modal(a.name,`<p>월 ${money(a.price)} 추가 옵션입니다.</p><p>${a.local?'로컬 구현이 있습니다. 공개 HTTPS 환경은 별도 검증이 필요합니다.':'공식 권한 및 실계정 검증 전까지 연결과 실제 판매를 차단합니다.'}</p>${k==='kakao'?kakaoChatbotNotice():''}${actionGroup({keepSize:true},btn('기능 미리보기',`CSAISetup.preview('${k}')`),btn('구독 구성에 추가',`CSAISetup.add('${k}')`,'primary'))}`)}
-function table(headers,rows,{numeric=[]}={}){
+function channelHelp(k){let a=cfg.catalog.addons.find(x=>x.id===k);channelConnectionModal(k==='widget'?'web':k,a.name,`<p>월 ${money(a.price)} 추가 옵션입니다.</p><p>${a.local?'로컬 구현이 있습니다. 공개 HTTPS 환경은 별도 검증이 필요합니다.':'공식 권한 및 실계정 검증 전까지 연결과 실제 판매를 차단합니다.'}</p>${k==='kakao'?kakaoChatbotNotice():''}${actionGroup({keepSize:true},btn('기능 미리보기',`CSAISetup.preview('${k}')`),btn('구독 구성에 추가',`CSAISetup.add('${k}')`,'primary'))}`)}
+function table(headers,rows,{numeric=[],describeRow}={}){
  const numberClass=index=>numeric.includes(index)?' class="ui-table-number"':'';
  return `<div class="wrap ui-table"><table>
   <thead><tr>${headers.map((value,index)=>`<th${numberClass(index)}>${e(value)}</th>`).join('')}</tr></thead>
-  <tbody>${rows.map(row=>`<tr>${row.map((value,index)=>`<td${numberClass(index)}>${e(value)}</td>`).join('')}</tr>`).join('')}</tbody>
+  <tbody>${rows.map((row,rowIndex)=>`<tr>${row.map((value,index)=>`<td${numberClass(index)}>${index===0&&describeRow?namedBillingFeature(value,describeRow(row,rowIndex)):e(value)}</td>`).join('')}</tr>`).join('')}</tbody>
  </table></div>`;
 }
 function billingTabs(){
- const pages=[['pricing','상담 요금'],['features','전체 기능'],['credits','교육 크레딧'],['addons','추가 기능'],['orders','주문·구독 내역'],['allinone','올인원 패키지']];
- return `<nav class="ui-tabs billing-tabs" aria-label="결제 메뉴">${pages.map(([id,name])=>`<button type="button" onclick="go('${id}')" ${route===id?'aria-current="page"':''}>${e(name)}</button>`).join('')}</nav>`;
+ const pages=[
+  ['quick-purchase','간편 구매','','상담 구독과 첫 충전을 한 번에 선택합니다.'],
+  ['pricing','상담 요금','공개 시 필요','고객 상담을 공개하는 기본 요금제와 월 상담 횟수를 고릅니다.'],
+  ['features','전체 기능','','무료·유료 제공 범위를 비교하고 기능별 설명을 봅니다.'],
+  ['credits','사용량·크레딧','','상담 사용량과 교육·SPECIAL 크레딧 잔액을 확인합니다.'],
+  ['addons','추가 기능','선택','예약·CRM·디자인 등 필요한 기능을 기본 요금제에 추가합니다.'],
+  ['orders','주문·구독 내역','','현재 구독과 결제·충전 기록을 확인합니다.'],
+  ['allinone','올인원 패키지','선택','여러 추가 기능을 한 번에 묶습니다. 기본 상담 요금은 별도입니다.'],
+ ];
+ return `<nav class="ui-tabs billing-tabs" aria-label="결제 메뉴">${pages.map(([id,name,condition,description])=>{
+  const label='billing-tab-'+id;
+  return `<button type="button" onclick="go('${id}')" ${route===id?'aria-current="page"':''} aria-labelledby="${label}" aria-describedby="${label}-description${condition?' '+label+'-condition':''}">
+   <span class="billing-tab-title"><strong id="${label}">${e(name)}</strong>${condition?`<small id="${label}-condition" class="billing-tab-condition">${e(condition)}</small>`:''}</span>
+   <span class="billing-tab-description" id="${label}-description">${e(description)}</span>
+  </button>`;
+ }).join('')}</nav>`;
 }
 function normalizeAdd(set){let a=new Set(set);['calendar','push','unknown_alert','new_alert'].forEach(k=>a.delete(k));if(a.delete('booking_alert'))a.add('email');if(a.has('channels')){a.delete('naver');a.delete('kakao')}for(let p of cfg.catalog.packages)if(a.has(p.id))p.includes.forEach(x=>a.delete(x));let covered=new Set([...a]);for(let p of cfg.catalog.packages)if(a.has(p.id))p.includes.forEach(x=>covered.add(x));if(covered.has('auto_booking'))a.delete('change_booking');if(covered.has('external_booking'))a.delete('google_calendar');for(let x of cfg.catalog.addons)if(a.has(x.id))x.requires.forEach(k=>{if(!covered.has(k))a.add(k)});return a}
 function addonTotal(){let all=[...cfg.catalog.addons,...cfg.catalog.packages],a=normalizeAdd(selectedAdd);return all.filter(x=>a.has(x.id)).reduce((s,x)=>s+x.price,0)-(a.has('naver')&&a.has('kakao')?1900:0)}
@@ -2305,7 +3244,9 @@ function updatePlanMotionPreview(){
 function planPrice(plan,period=pricingPeriod){return money(planBaseAmount(plan,period));}
 function planPriceTable(plans){
  return stack(`<div data-plan-prices>${table(['요금제','월 답변',pricingPeriod==='year'?'연 요금':'월 요금'],
-  plans.map(plan=>[plan.name,plan.id==='free'?'최초 1회':plan.quantity.toLocaleString(),planPrice(plan)]),{numeric:[1,2]})}</div>`+
+  plans.map(plan=>[plan.name,plan.id==='free'?'최초 1회':plan.quantity.toLocaleString(),planPrice(plan)]),{numeric:[1,2],describeRow:(_,i)=>plans[i].id==='free'
+   ?'최초 1회로 AI 상담이나 답장 비서를 체험합니다. 고객에게 상담창을 공개하려면 이용 권한이 필요합니다.'
+   :`월 ${plans[i].quantity.toLocaleString()}회까지 AI 답변과 답장 비서에 함께 사용합니다. 교육 크레딧과 추가 기능은 별도입니다.`})}</div>`+
   `<div class="plan-period" data-period="${pricingPeriod}">
    <fieldset class="plan-period-switch" aria-describedby="plan-period-hint" onchange="setPricingPeriod(event.target.value)">
     <legend>요금 표시 기준</legend>
@@ -2338,14 +3279,13 @@ const pricingGroups={'채널·디자인':'channel','예약·일정':'booking','�
 const bookingProductExamples={"calendar":["기본 일정 관리 · 무료","예를 들어 고객이 전화로 토요일 촬영을 예약하면 사업주가 일정표에 직접 입력합니다. 영업시간, 휴무일, 예약 양식을 무료로 설정하고 일정을 변경·취소할 수 있습니다. AI는 운영시간을 안내할 수 있지만 예약을 자동으로 등록하지 않습니다."],"auto_booking":["AI 예약 자동화 · 월 9,900원","고객이 상담창에서 토요일 오후 2시 촬영을 요청하면 AI가 필요한 정보를 정리합니다. 고객이 예약 양식을 확인하면 승인 대기 일정이 등록됩니다. 사업주가 승인하거나, 결제가 필요 없는 예약은 설정 및 위험 안내 동의에 따라 자동 확정할 수 있습니다. 본인 예약 변경·취소 요청도 처리합니다. 결제 완료라는 고객의 말만으로는 확정하지 않습니다. AI 상담 사용량은 기존 요금제에서 별도 차감됩니다."],"external_booking":["외부 예약 자동화 · 월 14,900원","예를 들어 마이리얼트립에서 예약이 들어오면 업체 전용 수신 주소로 확인 이메일을 받습니다. 예약번호와 일시를 추출하고, 사업주가 공식 예약·결제 내역을 확인한 뒤 일정을 등록·변경·취소할 수 있습니다. 공식 API 연동과 무인 자동 등록·변경·취소는 준비 중입니다. Google 캘린더 동기화 코드는 있으며 실제 계정 연결 검증이 필요합니다. 이메일 주소는 수신 전용입니다."],"email":["이메일 알림 자동화 · 월 4,900원","사업주에게 새 상담, 예약, 담당자 확인 요청 등을 이메일로 알립니다. 월 1,000건 포함, 추가 1,000건 1,900원입니다. 고객이 이메일 수신에 동의하고 주소를 확인하면 예약 접수·확정·변경·취소·방문 24시간 전 안내를 발송하도록 구성했습니다. 사업주 및 고객 알림과 주소 확인 메일은 같은 한도를 사용하며 실제 발송 연동 검증은 필요합니다. 내부 알림과 웹 푸시는 기본 제공입니다. SMS·알림톡은 발송 업체 연동 후 별도 충전으로 이용할 수 있습니다."],"booking_pack":["예약 자동화 올인원 · 월 24,900원","자체 일정표는 무료이며 AI 예약 자동화, 외부 예약 자동화, 이메일 알림 자동화를 묶은 상품입니다. 세 개를 개별 구매하면 월 29,700원으로 올인원은 4,800원 할인됩니다. 외부 연동 및 고객 이메일 발송은 실제 검증이 끝난 기능부터 제공됩니다. 기본 AI 상담 구독료와 SMS·알림톡 비용은 별도입니다."]};
 function bookingProductGuide(){return accordion('예약·일정·알림 이용 예시',Object.entries(bookingProductExamples).map(([k,v])=>'<div class="line"><strong>'+e(v[0])+'</strong>'+helperText(v[1])+'</div>').join(''));}
 const priceMark='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4L18 8"/></svg>';
-function priceChoice(item,kind,group,coveredBy=''){let selected=selectedAdd.has(item.id),covered=Boolean(coveredBy),on=selected||covered,description=kind==='package'?`${item.includes.length}개 기능 포함`:covered?`${coveredBy}에 포함`:item.local?'개별 선택':'연동 준비 중';return `<label class="price-choice price-group-${group} ${covered?'is-covered':''}" data-price-key="${e(kind+'-'+item.id)}" data-price-on="${on?1:0}" data-price-strike="${covered?1:0}"><input type="checkbox" ${on?'checked':''} ${covered?'disabled':''} aria-label="${e(item.name)} ${covered?'패키지에 포함':''}" onchange="toggleAdd('${item.id}',this.checked)"><span class="price-check">${priceMark}</span><span class="price-choice-copy"><span class="price-choice-name">${e(item.name)}<i class="price-strike"></i></span><small>${e(description)}</small></span><b>${covered?'포함':money(item.price)}</b></label>`}
+function priceChoice(item,kind,group,coveredBy=''){let selected=selectedAdd.has(item.id),covered=Boolean(coveredBy),on=selected||covered,description=kind==='package'?`${item.includes.length}개 기능 포함`:covered?`${coveredBy}에 포함`:item.local?'개별 선택':'연동 준비 중';return `<label class="price-choice price-group-${group} ${covered?'is-covered':''}" data-price-key="${e(kind+'-'+item.id)}" data-price-on="${on?1:0}" data-price-strike="${covered?1:0}"><input type="checkbox" ${on?'checked':''} ${covered?'disabled':''} aria-label="${e(item.name)} ${covered?'패키지에 포함':''}" onchange="toggleAdd('${item.id}',this.checked)"><span class="price-check">${priceMark}</span><span class="price-choice-copy"><span class="price-choice-name">${e(item.name)}<i class="price-strike"></i></span><small>${e(description)}</small></span><b>${covered?'포함':money(item.price)}</b></label>${billingFeatureDetails(item.name,kind==='package'?packageDescription(item):addonDescription(item))}`}
 function assistancePrices(){
  return Object.entries(cfg.catalog.assistance.fees).map(([channel,fee])=>assistNames[channel]+' '+money(fee)).join(' · ');
 }
 function pricingAssistanceOption(){
- const {discounts}=cfg.catalog.assistance;
  const prices=assistancePrices();
- const terms='1회 대행료 · '+prices+'. 2개 선택 시 '+money(discounts[2])+', 3개 선택 시 '+money(discounts[3])+' 할인됩니다.';
+ const terms='1회 대행료 · '+prices;
  if(selectedPlan==='free')return helperText('연동 대행은 월 구독 결제 후 신청할 수 있습니다. '+terms);
  const key='assist-return:'+me.slug;
  return `<div class="ui-section" onchange="togglePricingAssistance(event.target.checked)">${checkbox('pricing-assistance','연동 대행 신청',{checked:sessionStorage.getItem(key)==='1',hint:terms})}${helperText('월 구독 결제 후 신청서를 작성하고 대행료를 별도로 결제합니다.')}</div>`;
@@ -2361,7 +3301,62 @@ function animatePricing(){let reduce=matchMedia('(prefers-reduced-motion: reduce
 const pricingBaseRender=render;
 render=async function(){await pricingBaseRender();if(route==='pricing')requestAnimationFrame(animatePricing)};
 function allInOnePreserved(){return (me.addons||[]).filter(x=>['extra_agent','domain','external_api','custom_integration'].includes(x))}
-function allinone(){let c=cfg.catalog,p=c.packages.find(x=>x.id==='all'),plan=c.plans.find(x=>x.id===allPlan&&x.price>0)||c.plans.find(x=>x.id==='basic'),credit=c.education.find(x=>x.id===allEducation&&x.price>0),preserved=allInOnePreserved(),extra=preserved.reduce((n,k)=>n+(c.addons.find(x=>x.id===k)?.price||0)*(k==='extra_agent'?(me.brand_quantity||1):1),0),monthly=plan.price+p.price+extra,individual=p.includes.reduce((n,id)=>n+(c.addons.find(x=>x.id===id)?.price||0),0),included=p.includes.map(id=>c.addons.find(x=>x.id===id)).filter(Boolean);return pageTop('올인원 패키지','상담량과 교육 크레딧을 선택해 내 조합을 확인하세요.')+billingTabs()+`<section class="allinone-hero"><small>ALL-IN-ONE</small><h2>상담량은 맞게 고르고,<br>기능은 한 번에.</h2><p>기존 올인원 추가 기능 월 ${money(p.price)}</p></section>`+card('내 조합 만들기',`<div class="grid">${label('월 기본 상담량',select('all-plan',c.plans.filter(x=>x.price>0).map(x=>[x.id,`${x.name} · 월 ${x.quantity.toLocaleString()}회 · ${money(x.price)}`]),plan.id).replace('<select','<select onchange="allPlan=this.value;render()"'))}${label('교육 크레딧 (일회성)',select('all-credit',[['','추가 안 함'],...c.education.filter(x=>x.price>0).map(x=>[x.id,`${x.quantity.toLocaleString()} C · ${money(x.price)}`])],allEducation).replace('<select','<select onchange="allEducation=this.value;render()"'))}</div><div class="allinone-price"><div><span>${e(plan.name)} · 월 상담 ${plan.quantity.toLocaleString()}회</span><b>${money(plan.price)}</b></div><div><span>올인원 추가 기능</span><b>${money(p.price)}</b></div>${extra?`<div><span>기존 별도 구매 기능 유지</span><b>${money(extra)}</b></div>`:''}<div><span>교육 크레딧 ${credit?credit.quantity.toLocaleString()+' C':'추가 없음'}</span><b>${credit?money(credit.price):'0원'}</b></div><div class="allinone-total"><span>매월 구독료</span><strong>${money(monthly)}</strong></div><p>교육 크레딧까지 선택한 첫 주문 예상 합계 <b>${money(monthly+(credit?.price||0))}</b></p></div><p class="muted">올인원에 포함된 기능을 개별 구매하면 월 ${money(individual)}입니다. 기존 패키지 가격은 월 ${money(individual-p.price)} 저렴합니다. 교육 크레딧은 기존 가격 그대로이며 매월 자동 충전되지 않습니다.</p>${me.sandbox_allowed?`<div class="row allinone-actions">${btn('올인원 테스트 구독 주문','orderAllInOne()','primary')}${credit?btn('교육 크레딧 별도 주문','orderAllEducation()'):''}</div><p class="muted">구독과 교육 크레딧은 현재 각각 테스트 주문으로 처리됩니다. 실제 결제되지 않습니다.</p>`:'<p class="muted">실결제 연결 전에는 구매할 수 없습니다.</p>'}`)+card('포함 기능과 제공 상태',`<p>추가 기능 ${included.length}개 포함 · 외부 권한이 필요한 기능은 준비 중</p><div class="allinone-features">${included.map(x=>`<span>${e(x.name)}${x.local?'':' · 준비 중'}</span>`).join('')}</div><p class="muted">추가 브랜드 상담원, 자체 도메인, 외부 API 등은 패키지에 포함되지 않습니다.</p>`)}
+function bestFullOptions(){
+ const c=cfg.catalog;
+ const pack=c.packages.find(p=>p.id==='all');
+ const extra=c.addons.filter(addon=>addon.id!=='channels'&&!pack.includes.includes(addon.id));
+ const extraMonthly=extra.reduce((sum,a)=>sum+a.price,0);
+ return {pack,extra,monthly:pack.price+extraMonthly,
+  messages:c.messages.filter(p=>['알림톡','SMS'].includes(p.name)&&p.quantity===1000)};
+}
+function quickPurchase(){
+ const c=cfg.catalog,{pack,extra,messages}=bestFullOptions();
+ const included=c.addons.filter(a=>pack.includes.includes(a.id)).map(a=>a.name)
+  .concat(extra.map(a=>a.name+(a.id==='extra_agent'?' 1개':'')));
+ const form=`<form class="ui-stack" onchange="updateQuickPurchase(this)" onsubmit="event.preventDefault();buyQuickPurchase(this)">
+  ${label('월 상담 요금제',select('quick-plan',c.plans.filter(p=>p.price>0).map(p=>[
+   p.id,`월 ${p.quantity.toLocaleString('ko-KR')}회 · ${money(p.price)}`
+  ]),c.plans.find(p=>p.quantity===3000)?.id))}
+  ${accordion('포함 기능 및 충전 변경',stack(
+   `<ul>${included.map(name=>`<li>${e(name)}</li>`).join('')}</ul>`+
+   label('교육 크레딧',select('quick-education',c.education.filter(p=>p.price>0).map(p=>[
+    p.id,`${p.quantity.toLocaleString('ko-KR')} C · ${money(p.price)}`
+   ]),'pro'))+
+   `<ul>${messages.map(p=>`<li>${e(p.name)} ${p.quantity.toLocaleString('ko-KR')}건 · ${money(p.price)}</li>`).join('')}</ul>`+
+   helperText('교육 크레딧과 메시지는 이번 주문에서 한 번 충전됩니다.')
+  ))}
+  <div id="quick-purchase-total" aria-live="polite"></div>
+  ${actionFooter([me.sandbox_allowed?'<button class="ui-button primary" type="submit">테스트 주문 확인</button>':''],{note:'테스트 환경에서는 월 자동 결제와 자동 충전을 실행하지 않습니다.'})}
+ </form>`;
+ return pageTop('간편 구매','상담 구독과 첫 충전을 한 번에 선택하세요.')+billingTabs()+card('베스트 풀패키지',form);
+}
+function quickPurchaseAmounts(form){
+ const c=cfg.catalog,options=bestFullOptions();
+ const plan=c.plans.find(p=>p.id===form.elements['quick-plan'].value);
+ const education=c.education.find(p=>p.id===form.elements['quick-education'].value);
+ const monthly=plan.price+options.monthly;
+ const oneTime=education.price+options.messages.reduce((sum,p)=>sum+p.price,0);
+ return {plan,education,monthly,oneTime};
+}
+function updateQuickPurchase(form){
+ const {monthly,oneTime,education}=quickPurchaseAmounts(form);
+ form.querySelector('#quick-purchase-total').innerHTML=`<dl class="ui-checkout-summary">
+  <div><dt>월 구독료</dt><dd>${money(monthly)}</dd></div>
+  <div><dt>첫 충전 · 교육 ${education.quantity.toLocaleString('ko-KR')} C · 알림톡·SMS 각 1,000건</dt><dd>${money(oneTime)}</dd></div>
+  <div class="ui-checkout-total"><dt>첫 주문 합계</dt><dd>${money(monthly+oneTime)}</dd></div>
+ </dl>`;
+}
+async function buyQuickPurchase(form){
+ const button=form.querySelector('[type=submit]');
+ if(!button||button.disabled)return;
+ const {plan,education}=quickPurchaseAmounts(form);
+ button.disabled=true;
+ try{
+  await act(()=>openCheckout({kind:'subscription',preset:'best_full',plan:plan.id,
+   education_sku:education.id}));
+ }finally{button.disabled=false;}
+}
+function allinone(){let c=cfg.catalog,p=c.packages.find(x=>x.id==='all'),plan=c.plans.find(x=>x.id===allPlan&&x.price>0)||c.plans.find(x=>x.id==='basic'),credit=c.education.find(x=>x.id===allEducation&&x.price>0),preserved=allInOnePreserved(),extra=preserved.reduce((n,k)=>n+(c.addons.find(x=>x.id===k)?.price||0)*(k==='extra_agent'?(me.brand_quantity||1):1),0),monthly=plan.price+p.price+extra,individual=p.includes.reduce((n,id)=>n+(c.addons.find(x=>x.id===id)?.price||0),0),included=p.includes.map(id=>c.addons.find(x=>x.id===id)).filter(Boolean);return pageTop('올인원 패키지','상담량과 교육 크레딧을 선택해 내 조합을 확인하세요.')+billingTabs()+`<section class="allinone-hero"><small>ALL-IN-ONE</small><h2>상담량은 맞게 고르고,<br>기능은 한 번에.</h2><p>기존 올인원 추가 기능 월 ${money(p.price)}</p></section>`+card('내 조합 만들기',`<div class="grid">${label('월 기본 상담량',select('all-plan',c.plans.filter(x=>x.price>0).map(x=>[x.id,`${x.name} · 월 ${x.quantity.toLocaleString()}회 · ${money(x.price)}`]),plan.id).replace('<select','<select onchange="allPlan=this.value;render()"'))}${label('교육 크레딧 (일회성)',select('all-credit',[['','추가 안 함'],...c.education.filter(x=>x.price>0).map(x=>[x.id,`${x.quantity.toLocaleString()} C · ${money(x.price)}`])],allEducation).replace('<select','<select onchange="allEducation=this.value;render()"'))}</div><div class="allinone-price"><div><span>${e(plan.name)} · 월 상담 ${plan.quantity.toLocaleString()}회</span><b>${money(plan.price)}</b></div><div><span>올인원 추가 기능</span><b>${money(p.price)}</b></div>${extra?`<div><span>기존 별도 구매 기능 유지</span><b>${money(extra)}</b></div>`:''}<div><span>교육 크레딧 ${credit?credit.quantity.toLocaleString()+' C':'추가 없음'}</span><b>${credit?money(credit.price):'0원'}</b></div><div class="allinone-total"><span>매월 구독료</span><strong>${money(monthly)}</strong></div><p>교육 크레딧까지 선택한 첫 주문 예상 합계 <b>${money(monthly+(credit?.price||0))}</b></p></div><p class="muted">올인원에 포함된 기능을 개별 구매하면 월 ${money(individual)}입니다. 기존 패키지 가격은 월 ${money(individual-p.price)} 저렴합니다. 교육 크레딧은 기존 가격 그대로이며 매월 자동 충전되지 않습니다.</p>${me.sandbox_allowed?`<div class="row allinone-actions">${btn('올인원 테스트 구독 주문','orderAllInOne()','primary')}${credit?btn('교육 크레딧 별도 주문','orderAllEducation()'):''}</div><p class="muted">구독과 교육 크레딧은 현재 각각 테스트 주문으로 처리됩니다. 실제 결제되지 않습니다.</p>`:'<p class="muted">실결제 연결 전에는 구매할 수 없습니다.</p>'}`)+card('포함 기능과 제공 상태',`<p>추가 기능 ${included.length}개 포함 · 외부 권한이 필요한 기능은 준비 중</p><ul class="billing-package-features">${included.map(x=>`<li>${namedBillingFeature(x.name+(x.local?'':' · 준비 중'),addonDescription(x))}</li>`).join('')}</ul><p class="muted">추가 브랜드 상담원, 자체 도메인, 외부 API 등은 패키지에 포함되지 않습니다.</p>`)}
 async function orderAllInOne(){await act(async()=>{await openCheckout({kind:'subscription',plan:allPlan,addons:['all',...allInOnePreserved()],brand_quantity:(me.addons||[]).includes('extra_agent')?(me.brand_quantity||1):0})})}
 async function orderAllEducation(){await act(async()=>{if(allEducation)await openCheckout({kind:'education',sku:allEducation})})}
 function toggleAdd(k,on){let p=cfg.catalog.packages.find(x=>x.id===k);if(on&&p)for(let other of cfg.catalog.packages)if(other.id!==k&&selectedAdd.has(other.id)&&other.includes.some(id=>p.includes.includes(id)))selectedAdd.delete(other.id);if(on)selectedAdd.add(k);else selectedAdd.delete(k);selectedAdd=normalizeAdd(selectedAdd);if(selectedPlan==='free'&&selectedAdd.size)selectedPlan='lite';render()}
@@ -2373,7 +3368,7 @@ const comparisonTones={
  '포함':'included','미제공':'unavailable','추가 결제':'extra',
  '준비 중':'upcoming','추가 결제 · 준비 중':'upcoming',
 };
-function comparisonTable(title,headers,rows){
+function comparisonTable(title,headers,rows,describeRow){
  const valueCell=value=>Object.hasOwn(comparisonTones,value)
   ?`<span class="ui-comparison-status" data-tone="${comparisonTones[value]}">${e(value)}</span>`
   :e(value);
@@ -2381,7 +3376,7 @@ function comparisonTable(title,headers,rows){
   <table aria-label="${e(title)}">
    <colgroup><col class="ui-comparison-feature"><col><col></colgroup>
    <thead><tr>${headers.map(name=>`<th scope="col">${e(name)}</th>`).join('')}</tr></thead>
-   <tbody>${rows.map(([feature,...values])=>`<tr><th scope="row">${e(feature)}</th>${values.map(value=>`<td>${valueCell(value)}</td>`).join('')}</tr>`).join('')}</tbody>
+   <tbody>${rows.map(([feature,...values],i)=>`<tr><th scope="row">${namedBillingFeature(feature,describeRow?.(feature,i))}</th>${values.map(value=>`<td>${valueCell(value)}</td>`).join('')}</tr>`).join('')}</tbody>
   </table>
  </div>`;
 }
@@ -2422,10 +3417,10 @@ function features(){
  ];
  const extras=cfg.catalog.addons.map(addon=>[addon.name,'미제공',addon.local?'추가 결제':'추가 결제 · 준비 중']);
  return pageTop('전체 기능 비교','기본 포함, 별도 구매 및 준비 중 구분')+billingTabs()+
-  card('기본 제공',comparisonTable('기본 제공 기능 비교',columns,basic)+helperText('답장 비서는 별도 추가 기능 구매 없이 이용할 수 있습니다. 생성 1회(초안 3개)는 기존 상담량 1회를 차감하며, 무료 회원은 최초 상담 테스트 1회를 공유합니다. 저장 문구·자동완성·복사·삽입은 차감되지 않습니다.'))+
-  card('추가 결제 기능',comparisonTable('추가 결제 기능 비교',columns,extras))+(me.operator||me.demo_view==='developer'?card('관리자 샘플',btn('기능별 사용 예시','showAdminExamples()')):'');
+  card('기본 제공',comparisonTable('기본 제공 기능 비교',columns,basic,name=>basicFeatureDescriptions[name])+helperText('답장 비서는 별도 추가 기능 구매 없이 이용할 수 있습니다. 생성 1회(초안 3개)는 기존 상담량 1회를 차감하며, 무료 회원은 최초 상담 테스트 1회를 공유합니다. 저장 문구·자동완성·복사·삽입은 차감되지 않습니다.'))+
+  card('추가 결제 기능',comparisonTable('추가 결제 기능 비교',columns,extras,(_,i)=>addonDescription(cfg.catalog.addons[i])))+(me.operator||me.demo_view==='developer'?card('관리자 샘플',btn('기능별 사용 예시','showAdminExamples()')):'');
 }
-function usageMeter(){const plan=cfg.catalog.plans.find(x=>x.id===me.plan),quota=Number(plan?.quantity||1),remaining=Math.max(0,Number(me.remaining)||0),used=Math.max(0,quota-remaining),bounded=Math.min(100,used/quota*100);return card('계정 공통 사용량',`<div class="real-usage-meter"><strong class="usage-number">${remaining.toLocaleString('ko-KR')}회</strong><small>남은 상담 횟수</small>${me.trial||me.operator?'':`<div class="real-meter-track" role="progressbar" aria-label="상담 사용량" aria-valuemin="0" aria-valuemax="${quota}" aria-valuenow="${Math.min(quota,used)}"><span style="--used:${bounded}%"></span></div><div class="row"><span>사용 ${used.toLocaleString('ko-KR')}회</span><span>제공 ${quota.toLocaleString('ko-KR')}회</span></div>`}<details class="ui-disclosure"><summary>교육 크레딧 잔액</summary><strong>${Math.max(0,Number(me.credits)||0).toLocaleString('ko-KR')} C</strong><p class="muted">교육 크레딧은 일회성 충전 잔액이며 월 상담량과 별개입니다.</p></details><p class="muted">추가 브랜드도 계정의 상담량과 교육 크레딧을 함께 사용합니다.</p></div>`)}
+function usageMeter(){const quota=Number(me.quota)||1,remaining=Math.max(0,Number(me.remaining)||0),used=Math.max(0,quota-remaining),bounded=Math.min(100,used/quota*100);return card('계정 공통 사용량',`<div class="real-usage-meter"><strong class="usage-number">${remaining.toLocaleString('ko-KR')}회</strong><small>남은 상담 횟수</small>${me.trial||me.operator?'':`<div class="real-meter-track" role="progressbar" aria-label="상담 사용량" aria-valuemin="0" aria-valuemax="${quota}" aria-valuenow="${Math.min(quota,used)}"><span style="--used:${bounded}%"></span></div><div class="row"><span>사용 ${used.toLocaleString('ko-KR')}회</span><span>제공 ${quota.toLocaleString('ko-KR')}회</span></div>`}<details class="ui-disclosure"><summary>교육 크레딧 잔액</summary><strong>${Math.max(0,Number(me.credits)||0).toLocaleString('ko-KR')} C</strong><p class="muted">교육 크레딧은 일회성 충전 잔액이며 월 상담량과 별개입니다.</p></details><p class="muted">추가 브랜드도 계정의 상담량과 교육 크레딧을 함께 사용합니다.</p>${route==='credits'?'':actionFooter([btn('사용량·크레딧 내역',"go('credits')",'tertiary')],{divided:false})}</div>`)}
 const creditCartLimitTimers=new WeakMap();
 function creditCart(){
  const products=cfg.catalog.education.filter(product=>product.price>0);
@@ -2451,7 +3446,7 @@ function creditCart(){
    </div>
    <button type="submit" class="ui-button primary" disabled>로컬 테스트 충전</button>
   </div>
-  <p class="ui-helper" id="credit-cart-limit">한 주문에 한 팩씩 충전할 수 있어요.</p>
+  <p class="ui-helper" id="credit-cart-limit">한 주문에 한 팩씩 담을 수 있어요. 담은 뒤 로컬 테스트 충전을 누르면 결제 확인창이 열립니다.</p>
   <p class="credit-cart-summary" role="status">담은 상품이 없습니다.</p>
  </form>`;
 }
@@ -2502,19 +3497,42 @@ async function startCreditCheckout(form){
   sku.disabled=remove.disabled=add.disabled=submit.disabled=false;
  }
 }
-function credits(){
- const prices=table(['요금제','크레딧','금액'],cfg.catalog.education.map(x=>[x.name,x.quantity.toLocaleString(),money(x.price)]),{numeric:[1,2]});
+async function credits(){
+ const usage=await api('/api/credits/usage');
+ const prices=table(['요금제','크레딧','금액'],cfg.catalog.education.map(x=>[x.name,x.quantity.toLocaleString(),money(x.price)]),{numeric:[1,2],describeRow:(_,i)=>i===0?'최초 제공되는 교육 크레딧입니다.':`교육에 사용하는 ${cfg.catalog.education[i].quantity.toLocaleString()} C를 한 번 충전합니다. 월 상담량과 별개입니다.`});
  const purchase=stack(
   `<strong>보유 크레딧: ${me.credits}</strong>`+
   (me.sandbox_allowed?creditCart():
    helperText('실제 결제 준비 중'))+
   helperText('기본 말투 설정은 무료이며, AI 교육 및 모범 답변 교육은 크레딧이 차감됩니다.')
  );
- return pageTop('AI 교육 크레딧','고성능 AI 분석에만 사용량 차감')+billingTabs()+usageMeter()+
-  card('일회성 충전',splitContent(prices,purchase,{balanced:true}));
+ const history=usage.education_history.map(item=>[
+  new Date(item.created*1000).toLocaleString('ko-KR'),
+  item.kind==='demo_grant'?'테스트 지급':item.kind==='education_refund'?'구매 환불':item.delta<0?'교육 차감':'교육 충전·정산',
+  (item.delta>0?'+':'')+item.delta
+ ]);
+ return pageTop('AI 교육 크레딧','상담 사용량과 교육·SPECIAL 크레딧 내역을 확인합니다.')+billingTabs()+stack(
+  usageMeter()+
+  card('교육 크레딧 최근 내역',history.length?table(['일시','구분','크레딧'],history,{numeric:[2]}):
+   emptyState('기록된 교육 크레딧 내역이 없습니다.'))+
+  card('SPECIAL 크레딧',specialCreditUsage(usage.special))+
+  card('일회성 충전',splitContent(prices,purchase,{balanced:true})),{gap:'sections'});
 }
-function addonPriceTable(headers,rows){return `<div class="wrap addon-price-table"><table><thead><tr>${headers.map(h=>`<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((value,i)=>`<td data-label="${e(headers[i])}">${e(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
-function addons(){return pageTop('추가 기능 요금표','필요한 기능만 선택 · 월 추가 구독')+billingTabs()+[...new Set(cfg.catalog.addons.map(x=>x.group))].map(g=>card(g,addonPriceTable(['기능','월 요금','상태'],cfg.catalog.addons.filter(x=>x.group===g&&(!x.hidden||x.included)).map(x=>[x.name,x.included?'무료':money(x.price),x.local?'로컬 구현':'준비 중'])))).join('')+card('추가 기능 패키지',addonPriceTable(['패키지','월 요금','포함 기능'],cfg.catalog.packages.filter(p=>!p.hidden).map(p=>[p.name,money(p.price),p.includes.map(i=>cfg.catalog.addons.find(x=>x.id===i)?.name).join(', ')])))+card('이메일·알림톡·SMS 별도 충전',addonPriceTable(['유형','건수','가격'],cfg.catalog.messages.map(x=>[x.name,x.quantity,money(x.price)])))}
+function addonPriceTable(headers,rows,describeRow){
+ return `<div class="wrap addon-price-table"><table><thead><tr>${headers.map(h=>`<th>${e(h)}</th>`).join('')}</tr></thead>
+ <tbody>${rows.map((row,i)=>`<tr>${row.map((value,j)=>`<td data-label="${e(headers[j])}">${j===0?namedBillingFeature(value,describeRow?.(i)):e(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function addons(){
+ const catalog=cfg.catalog;
+ const groups=[...new Set(catalog.addons.map(x=>x.group))];
+ return pageTop('추가 기능 요금표','필요한 기능만 선택 · 월 추가 구독')+billingTabs()+
+  groups.map(group=>{
+   const items=catalog.addons.filter(x=>x.group===group);
+   return card(group,addonPriceTable(['기능','월 요금','상태'],items.map(x=>[x.name,money(x.price),x.local?'로컬 구현':'준비 중']),i=>addonDescription(items[i])));
+  }).join('')+
+  card('추가 기능 패키지',addonPriceTable(['패키지','월 요금','포함 기능'],catalog.packages.map(p=>[p.name,money(p.price),p.includes.map(i=>catalog.addons.find(x=>x.id===i)?.name).join(', ')]),i=>packageDescription(catalog.packages[i])))+
+  card('알림톡·SMS 별도 충전',addonPriceTable(['유형','건수','가격'],catalog.messages.map(x=>[x.name,x.quantity,money(x.price)]),i=>`선택한 발송 유형 ${catalog.messages[i].quantity.toLocaleString()}건을 충전합니다. 발송은 채널 연결과 이용 조건을 따릅니다.`));
+}
 
 let staffDeskMember='',staffDeskThread='',staffDeskPending=null;
 async function teamBrands(){return has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[]}
@@ -2552,7 +3570,10 @@ function dashboardJump(p){if(p==='calendar'){calendarAgent=businessAgent;selecte
 async function businessDashboard(){
  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(brand=>brand.available):[];
  if(businessAgent&&!brands.some(brand=>brand.id===businessAgent))businessAgent='';
- const r=await api(scopedUrl('/api/business-dashboard',businessAgent));
+ const [r,operatorInbox]=await Promise.all([
+  api(scopedUrl('/api/business-dashboard',businessAgent)),
+  me.operator?operatorDashboardInbox():'',
+ ]);
  const activity=[['오늘 신규 상담',r.new_threads],['직접 상담 대기',r.manual_pending]];
  if(r.calendar)activity.push(['오늘 예약',r.calendar.today],['예약 승인·변경 대기',r.calendar.pending+r.calendar.changes]);
  if(r.work)activity.push(['미처리 업무',Object.values(r.work).reduce((total,count)=>total+count,0)]);
@@ -2576,6 +3597,7 @@ async function businessDashboard(){
  return pageTop('오늘의 사업 현황',r.date+' · '+r.timezone)+deskLinks()+
   `<div class="preview-brand">${brandSelect('business-brand',brands,businessAgent,'businessAgent=this.value;render()')}</div>`+
   `<section class="card app-card dashboard-setup-strip" aria-labelledby="dashboard-setup-title"><div class="dashboard-setup-copy"><h2 class="dashboard-setup-title" id="dashboard-setup-title">초기 세팅 대행</h2><p class="dashboard-setup-price"><span>기본 구축 50만 원~</span> · <span>맞춤 구축 100만 원~</span></p></div><button type="button" class="ui-button secondary dashboard-setup-action" onclick="openSetupConsultation()">상담 요청</button></section>`+
+  operatorInbox+
   card('상담 및 업무',metrics(activity))+
   (sales.length?card('판매 현황',metrics(sales)+'<p class="muted">판매 금액은 직접 등록한 주문의 합계이며 결제·정산 매출이 아닙니다.</p>'):'')+
   `<div class="grid dashboard-workspace">
@@ -2618,7 +3640,7 @@ function toggleCallMic(){if(!rtcCall)return;rtcCall.stream.getAudioTracks().forE
 function toggleCallCamera(){if(!rtcCall)return;rtcCall.stream.getVideoTracks().forEach(t=>t.enabled=!t.enabled);rtcStatus(rtcCall.stream.getVideoTracks()[0]?.enabled?'카메라 켜짐':'카메라 꺼짐')}
 async function makeRtc(kind){if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error('HTTPS와 WebRTC 지원 브라우저가 필요합니다.');const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:kind==='video'});let pc;try{pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});const c={kind,stream,pc,remote:new MediaStream(),id:'',timer:null,polling:false,closed:false};stream.getTracks().forEach(t=>pc.addTrack(t,stream));pc.ontrack=e=>{if(!c.closed&&!c.remote.getTracks().some(t=>t.id===e.track.id))c.remote.addTrack(e.track)};pc.onconnectionstatechange=()=>{if(rtcCall!==c)return;const state=pc.connectionState;if(state==='connected')rtcStatus('통화 연결됨');else if(state==='failed'){rtcStatus('연결 실패 · 네트워크 확인');endWebCall()}else if(state==='disconnected')rtcStatus('연결 불안정');};return c}catch(e){stream.getTracks().forEach(t=>t.stop());throw e}}
 async function gatherRtc(pc){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{const done=()=>{pc.removeEventListener('icegatheringstatechange',check);clearTimeout(timer);resolve()};const check=()=>{if(pc.iceGatheringState==='complete')done()};const timer=setTimeout(done,8000);pc.addEventListener('icegatheringstatechange',check);check()})}
-async function rtcApi(c,action,extra={}){return c.mode==='customer'?api('/api/customer/web-calls',{token:c.token,id:c.id,action,...extra}):api(webCallPath(c.mode,c.tid,c.mid),{id:c.id,key:c.key,action,...extra})}
+async function rtcApi(c,action,extra={}){return c.mode==='customer'?api('/api/customer/web-calls',{token:c.token,id:c.id,action,...extra},undefined,{background:action==='status'}):api(webCallPath(c.mode,c.tid,c.mid),{id:c.id,key:c.key,action,...extra},undefined,{background:action==='status'})}
 function cleanupRtc(c){if(!c)return;c.closed=true;clearInterval(c.timer);c.stream?.getTracks().forEach(t=>t.stop());c.remote?.getTracks().forEach(t=>t.stop());c.pc?.close();if(rtcCall===c){rtcCall=null;$('#web-call-panel')?.remove()}}
 async function endWebCall(){const c=rtcCall;if(!c)return;cleanupRtc(c);if(c.id)try{await rtcApi(c,'end')}catch{}}
 function startRtcPoll(c){c.timer=setInterval(async()=>{if(c.closed||c.polling)return;c.polling=true;try{const r=await rtcApi(c,'status');if(c.closed)return;if(['ended','expired'].includes(r.state)){cleanupRtc(c);toast(r.state==='expired'?'통화 요청이 만료되었습니다.':'통화가 종료되었습니다.');return}if(c.mode==='customer'&&r.state==='answered'&&r.answer&&!c.pc.remoteDescription){await c.pc.setRemoteDescription({type:'answer',sdp:r.answer});rtcStatus('담당자 수락 · 연결 중')}else if(r.state==='claimed')rtcStatus('담당자가 연결 중입니다.');}catch(e){cleanupRtc(c);toast('통화 연결 권한 또는 네트워크 오류')}finally{c.polling=false}},2500)}
@@ -2629,7 +3651,7 @@ async function acceptWebCall(){if(rtcCall||rtcBusy||!rtcIncoming)return;rtcBusy=
 window.addEventListener('pagehide',()=>{if(rtcCall)cleanupRtc(rtcCall)});
 
 
-async function telegramModal(agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[],r=await api(scopedUrl('/api/telegram',agent));modal('텔레그램 봇 연결',brandSelect('telegram-brand',brands,agent,'telegramModal(this.value)')+'<p>BotFather에서 생성한 전용 봇을 연결합니다. 기존 다른 웹훅을 덮어쓰지 않습니다. 개인 텍스트 상담만 지원합니다.</p><p>'+e(r.active?'활성화됨':r.saved?'저장됨 · 미활성':'미연결')+'</p>'+(r.available&&!r.active?label('봇 토큰',input('telegram-token','','password'))+btn('봇 인증 및 웹훅 등록',"connectTelegram('"+agent+"')",'primary'):'')+(r.active?btn('연결 중지',"pauseTelegram('"+agent+"')"):'')+(!r.available?'<p class="muted">실제 운영 인증 전 서버 기능 비활성화</p>':'')+'<p class="muted">중지는 CSAI 수신·발송을 막습니다. 텔레그램 측 웹훅은 유지됩니다.</p>')})}
+async function telegramModal(agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[],r=await api(scopedUrl('/api/telegram',agent));channelConnectionModal('telegram','텔레그램 봇 연결',brandSelect('telegram-brand',brands,agent,'telegramModal(this.value)')+'<p>BotFather에서 생성한 전용 봇을 연결합니다. 기존 다른 웹훅을 덮어쓰지 않습니다. 개인 텍스트 상담만 지원합니다.</p><p>'+e(r.active?'활성화됨':r.saved?'저장됨 · 미활성':'미연결')+'</p>'+(r.available&&!r.active?label('봇 토큰',input('telegram-token','','password'))+btn('봇 인증 및 웹훅 등록',"connectTelegram('"+agent+"')",'primary'):'')+(r.active?btn('연결 중지',"pauseTelegram('"+agent+"')"):'')+(!r.available?'<p class="muted">실제 운영 인증 전 서버 기능 비활성화</p>':'')+'<p class="muted">중지는 CSAI 수신·발송을 막습니다. 텔레그램 측 웹훅은 유지됩니다.</p>')})}
 async function connectTelegram(agent){if(!confirm('이 봇의 웹훅을 CSAI에 등록할까요?'))return;await act(async()=>{await api(scopedUrl('/api/telegram/connect',agent),{token:val('telegram-token'),confirmed:true});telegramModal(agent)})}
 async function pauseTelegram(agent){await act(async()=>{await api(scopedUrl('/api/telegram/pause',agent),{});telegramModal(agent)})}
 
@@ -2720,13 +3742,13 @@ async function deleteMarketAutoRule(platform,id,button){
 }
 
 
-async function lineModal(agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[],r=await api(scopedUrl('/api/line',agent));modal('LINE 공식 계정 연결',brandSelect('line-brand',brands,agent,'lineModal(this.value)')+'<p>LINE Developers에서 발급한 Messaging API 액세스 토큰과 채널 시크릿을 등록합니다. 웹훅 서명 검증 뒤 활성화합니다.</p><p>'+e(r.active?'활성':r.verified?'검증됨 · 활성화 필요':r.saved?'웹훅 검증 필요':'미연결')+'</p>'+(r.saved?label('Webhook URL',input('line-webhook',r.webhook))+copyButton('주소 복사','line-webhook')+'<p>LINE Developers의 Webhook URL에 붙여넣고 Verify를 실행하세요.</p>'+actionGroup({keepSize:true},(!r.active&&r.verified&&r.available?btn('상담 활성화',"activateLine('"+agent+"')",'primary'):''),btn('연결 해제',"disconnectLine('"+agent+"')")):r.available?label('Channel access token',input('line-token','','password'))+label('Channel secret',input('line-secret','','password'))+btn('계정 인증 및 등록',"connectLine('"+agent+"')",'primary'):'<p>서버 기능 비활성화</p>')+'<p class="muted">'+e(r.reply_available?'짧은 유효시간의 답장 토큰만 사용합니다.':'현재 수신·수동 상담 기록만 지원합니다.')+' 푸시·그룹·광고 발송은 미지원입니다.</p>'+btn('검증 상태 새로고침',"lineModal('"+agent+"')")+'<p><a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers Console</a></p>')})}
+async function lineModal(agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[],r=await api(scopedUrl('/api/line',agent));channelConnectionModal('line','LINE 공식 계정 연결',brandSelect('line-brand',brands,agent,'lineModal(this.value)')+'<p>LINE Developers에서 발급한 Messaging API 액세스 토큰과 채널 시크릿을 등록합니다. 웹훅 서명 검증 뒤 활성화합니다.</p><p>'+e(r.active?'활성':r.verified?'검증됨 · 활성화 필요':r.saved?'웹훅 검증 필요':'미연결')+'</p>'+(r.saved?channelUrlRow('line-webhook','Webhook URL',r.webhook,copyButton('주소 복사','line-webhook'),btn('연결 해제',"disconnectLine('"+agent+"')"))+'<p>LINE Developers의 Webhook URL에 붙여넣고 Verify를 실행하세요.</p>'+actionGroup({keepSize:true},(!r.active&&r.verified&&r.available?btn('상담 활성화',"activateLine('"+agent+"')",'primary'):'')):r.available?label('Channel access token',input('line-token','','password'))+label('Channel secret',input('line-secret','','password'))+btn('계정 인증 및 등록',"connectLine('"+agent+"')",'primary'):'<p>서버 기능 비활성화</p>')+'<p class="muted">'+e(r.reply_available?'짧은 유효시간의 답장 토큰만 사용합니다.':'현재 수신·수동 상담 기록만 지원합니다.')+' 푸시·그룹·광고 발송은 미지원입니다.</p>'+btn('검증 상태 새로고침',"lineModal('"+agent+"')")+'<p><a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers Console</a></p>')})}
 async function connectLine(agent){if(!confirm('LINE 계정 인증 정보를 암호화하여 저장할까요?'))return;await act(async()=>{const token=val('line-token'),channel_secret=val('line-secret');$('#line-token').value='';$('#line-secret').value='';await api(scopedUrl('/api/line/connect',agent),{token,channel_secret,confirmed:true});lineModal(agent)})}
 async function activateLine(agent){await act(async()=>{await api(scopedUrl('/api/line/activate',agent),{confirmed:true});lineModal(agent)})}
 async function disconnectLine(agent){if(!confirm('CSAI 연결 정보를 삭제하고 LINE Developers에서도 Webhook을 비활성화하세요. 연결을 해제할까요?'))return;await act(async()=>{await api(scopedUrl('/api/line/disconnect',agent),{confirmed:true});lineModal(agent)})}
 
 
-async function instagramModal(agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[],r=await api(scopedUrl('/api/instagram',agent));modal('인스타그램 DM 수신 연결',brandSelect('ig-brand',brands,agent,'instagramModal(this.value)')+'<p>CSAI Meta 앱의 Instagram 메시지 권한 및 웹훅 구독이 완료된 전문 계정만 연결하세요. 계정 인증용 액세스 토큰은 저장하지 않습니다.</p><p>'+e(r.connected?'연결됨 · '+r.account:'미연결')+'</p>'+(r.connected?btn('연결 해제',"disconnectInstagram('"+agent+"')"):r.available?label('Instagram Login access token',input('ig-token','','password'))+'<label><input type="checkbox" id="ig-confirm"> 승인된 Meta 앱의 메시지 권한 및 웹훅 구독을 확인했습니다.</label>'+btn('계정 확인 및 연결',"connectInstagram('"+agent+"')",'primary'):'<p>운영자 Meta 앱 및 서버 설정 필요</p>')+'<p class="muted">개인 텍스트 DM 수신 전용. 자동 답장·직접 발송·이미지·과거 기록 수집은 지원하지 않습니다.</p><p><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer">Meta for Developers</a></p>')})}
+async function instagramModal(agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[],r=await api(scopedUrl('/api/instagram',agent));channelConnectionModal('instagram','인스타그램 DM 수신 연결',brandSelect('ig-brand',brands,agent,'instagramModal(this.value)')+'<p>CSAI Meta 앱의 Instagram 메시지 권한 및 웹훅 구독이 완료된 전문 계정만 연결하세요. 계정 인증용 액세스 토큰은 저장하지 않습니다.</p><p>'+e(r.connected?'연결됨 · '+r.account:'미연결')+'</p>'+(r.connected?btn('연결 해제',"disconnectInstagram('"+agent+"')"):r.available?label('Instagram Login access token',input('ig-token','','password'))+'<label><input type="checkbox" id="ig-confirm"> 승인된 Meta 앱의 메시지 권한 및 웹훅 구독을 확인했습니다.</label>'+btn('계정 확인 및 연결',"connectInstagram('"+agent+"')",'primary'):'<p>운영자 Meta 앱 및 서버 설정 필요</p>')+'<p class="muted">개인 텍스트 DM 수신 전용. 자동 답장·직접 발송·이미지·과거 기록 수집은 지원하지 않습니다.</p><p><a href="https://developers.facebook.com/" target="_blank" rel="noopener noreferrer">Meta for Developers</a></p>')})}
 async function connectInstagram(agent){await act(async()=>{if(!checked('ig-confirm'))throw Error('Meta 메시지 권한과 구독 확인 필요');const token=val('ig-token');$('#ig-token').value='';await api(scopedUrl('/api/instagram/connect',agent),{token,confirmed:true,subscribed:true});instagramModal(agent)})}
 async function disconnectInstagram(agent){if(!confirm('CSAI의 계정 연결을 해제할까요? Meta 웹훅 구독은 별도로 관리해야 합니다.'))return;await act(async()=>{await api(scopedUrl('/api/instagram/disconnect',agent),{confirmed:true});instagramModal(agent)})}
 
@@ -2740,7 +3762,6 @@ const pagePaidFeatures={
  inbox:['retention'],
  'consultation-center':['retention'],
  preview:['design','unbrand','custom_url'],
- 'chat-page':['design','unbrand','custom_url'],
  stats:['stats'],
  reports:['report'],
  agents:['extra_agent'],
@@ -2748,6 +3769,56 @@ const pagePaidFeatures={
 };
 // Developer preview entitlements unlock testing, not purchased-feature visibility.
 function showPagePaidFeature(key){return !!me&&!me.operator&&!cfg.catalog.addons.find(x=>x.id===key)?.included&&(me.demo_view==='developer'||!has(key));}
+const pageUsageNotes={
+ 'reply-assistant':'답장 초안 3개를 생성할 때 상담 사용량 1회 차감',
+ education:'AI 교육 분석을 시작하면 실제 사용량에 따라 교육 크레딧 차감',
+ test:'AI 답변을 받을 때 상담 사용량 차감',
+};
+function pagePricing(routeId){
+ const catalog=new Map(cfg.catalog.addons.map(addon=>[addon.id,addon]));
+ return {addons:(pagePaidFeatures[routeId]||[]).map(key=>catalog.get(key)).filter(Boolean),
+         usage:pageUsageNotes[routeId]||''};
+}
+function focusPaidFeature(target){
+ const heading=document.getElementById(target)||$('.layout main .page-heading h1');
+ if(!heading)return;
+ const disclosure=heading.closest('details');
+ if(disclosure)disclosure.open=true;
+ heading.tabIndex=-1;
+ heading.focus({preventScroll:true});
+ const sticky=$('.purchase-sticky-stack');
+ const style=sticky&&getComputedStyle(sticky);
+ const offset=style?.position==='sticky'?sticky.offsetHeight+parseFloat(style.top):0;
+ window.scrollBy(0,heading.getBoundingClientRect().top-offset-16);
+}
+let pendingPaidFeature=null;
+async function openPaidFeature(key){
+ if(!has(key))return;
+ const chatAction=chatFeatureActions[key];
+ const previewTarget=chatAction&&document.getElementById(chatAction[1]);
+ if(previewTarget){focusPaidFeature(previewTarget.id);return;}
+ const destination=chatAction?'settings':CSAISetup.featureRoute(key);
+ if(!destination)return;
+ const target=chatAction?.[2]||'';
+ if(chatAction&&settingsStackPage!=='appearance'){
+  settingsStackPage='appearance';
+  if(route===destination)await render();
+ }
+ if(destination===route){focusPaidFeature(target);return;}
+ pendingPaidFeature={destination,target};
+ go(destination);
+}
+function pagePriceRow(addon){
+ const available=has(addon.id);
+ const action=chatFeatureActions[addon.id]?.[0]||
+  (CSAISetup.featureRoute(addon.id)===route?'업무 화면 보기':'관련 업무 열기');
+ return `<div class="paid-preview-copy"><div class="ui-page-price-row">
+  <span>${e(addon.name)}</span><span class="ui-page-price-amount">월 ${money(addon.price)}</span>
+  ${available?statusBadge('이용 가능','success'):''}
+ </div>${addonDescriptionLines(addon).map(text=>helperText(text)).join('')}</div>
+ ${available&&CSAISetup.featureRoute(addon.id)?actionGroup({keepSize:true},
+  btn(action,`openPaidFeature('${addon.id}')`)):''}`;
+}
 function ensurePagePaidNotices(main){
  const existing=new Set([...main.querySelectorAll('.paid-preview-notice[data-paid-feature]')].map(n=>n.dataset.paidFeature));
  if(!me||me.operator)return;
@@ -2766,14 +3837,19 @@ function prioritizePaidPreviews(){
  ensurePagePaidNotices(main);
  const notices=[...main.querySelectorAll('.paid-preview-notice')];
  const seen=new Set();for(let i=0;i<notices.length;){const n=notices[i],key=n.dataset.paidFeature;if(key&&(!showPagePaidFeature(key)||seen.has(key))){n.remove();notices.splice(i,1);continue;}if(key)seen.add(key);i++;}
+ const {addons,usage}=pagePricing(route);
+ const referencePrices=addons.filter(addon=>!seen.has(addon.id)&&(has(addon.id)||me.operator)).map(addon=>
+  `<div class="paid-preview-notice" data-paid-feature="${e(addon.id)}">${pagePriceRow(addon)}</div>`
+ );
  const ordered=pagePaidFeatures[route]||[];const rank=n=>ordered.includes(n.dataset.paidFeature)?ordered.indexOf(n.dataset.paidFeature):ordered.length;notices.sort((a,b)=>rank(a)-rank(b));
- if(!setup&&!notices.length)return;
+ if(!setup&&!notices.length&&!referencePrices.length&&!usage)return;
  const top=document.createElement('div');top.className='purchase-sticky-stack';
  const first=main.querySelector(':scope > .mobile-service-notice');if(first)first.after(top);else main.prepend(top);
  if(setup)top.append(setup);
- if(notices.length){
+ if(notices.length||referencePrices.length||usage){
   const group=document.createElement('section');group.className='card app-card paid-preview-top paid-preview-always';group.setAttribute('aria-label','구독 및 결제 안내');
-  const body=document.createElement('div');body.className='paid-preview-list';body.id='page-paid-preview-list';notices.forEach(n=>body.append(n));
+  const body=document.createElement('div');body.className='paid-preview-list';body.id='page-paid-preview-list';notices.forEach(n=>body.append(n));body.insertAdjacentHTML('beforeend',referencePrices.join('')+
+   (usage?`<div class="paid-preview-notice">${helperText(usage)}</div>`:''));
   const toggle=document.createElement('button');toggle.type='button';toggle.className='paid-preview-toggle';toggle.setAttribute('aria-controls',body.id);toggle.innerHTML=uiIcon('chevron-down');
   const sync=()=>{body.hidden=!paidPreviewExpanded;toggle.setAttribute('aria-expanded',String(paidPreviewExpanded));toggle.setAttribute('aria-label',paidPreviewExpanded?'구독 기능 가격표 접기':'구독 기능 가격표 펼치기');toggle.title=toggle.getAttribute('aria-label');};
   // Reopen on a return to the page top, not merely when the user collapses there.
@@ -2790,8 +3866,24 @@ function prioritizePaidPreviews(){
  update();if(header&&typeof ResizeObserver!=='undefined'){paidPreviewHeaderObserver=new ResizeObserver(update);paidPreviewHeaderObserver.observe(header);}
 }
 
-async function render(){captureEducationDraft();let id=++renderId;const nextRoute=location.hash.slice(1)||'dashboard';if(activeTemporary&&!['inbox','consultation-center'].includes(nextRoute)){await leaveTemporary();if(id!==renderId)return;}else if(activeTemporary&&activeTemporary.id!==threadId){await leaveTemporary();if(id!==renderId)return;}route=nextRoute;if(inboxDesk()&&route==='inbox')route='consultation-center';if(!me){$('#app').innerHTML=home();DBMotion.mountWeightWave($('.landing-wordmark'));return}CSAISetup.initialize();if(id!==renderId)return;let views={dashboard:businessDashboard,'service-notices':serviceNoticePage,commerce:commercePage,setup:qualityHome,education,style,preview:()=>preview(),'chat-page':customerChatPage,stats:statsPage,reports:reportsPage,test:()=>preview(true),inbox,'consultation-center':inbox,'reply-assistant':replyAssistantPage,alerts,settings,calendar,team:teamPage,'staff-desk':staffDesk,fields:fieldsPage,'booking-settings':bookingSettings,customers,channels,developer,pricing,features,'service-plan':servicePlanPage,credits,addons,allinone,orders,agents,invites,costs};try{let html=await (views[route]||education)();if(id!==renderId)return;captureEducationDraft();$('#app').innerHTML=inboxDesk()&&inboxCenter()?inboxDeskShell(html):shell(html);prioritizePaidPreviews();restoreEducationDraft();updatePrice();mountCalendarMotion();mountInboxPullRefresh();mountSettingsStack();const ownerChat=$('.inbox-conversation');if(ownerChat){ownerChat.scrollTop=ownerChat.scrollHeight;if(inboxWorkspace())void pollInbox(true);}requestAnimationFrame(fitPreviewToScreen);}catch(x){if(id===renderId)$('#app').innerHTML=shell(card('오류',`<p class="error">${e(x.message)}</p>${btn('다시 시도','render()')}`))}}
-async function init(){try{if(location.hash.startsWith('#staff-invite=')){sessionStorage.setItem('csai-staff-invite',location.hash.slice(14));history.replaceState(null,'',location.pathname+'#staff-desk')}if(location.hash.startsWith('#invite=')){sessionStorage.setItem('csai-invite',location.hash.slice(8));history.replaceState(null,'',location.pathname+'#education')}cfg=await api('/api/config');if(publicMode){$('#app-design-system').media='all';pub=await api('/api/public/'+enc(slug));let saved=sessionStorage.getItem('csai-session-'+slug);if(!saved){try{const r=await api('/api/customer/resume',{slug,action:'load'});saved=r.token||null;if(saved)sessionStorage.setItem('csai-session-'+slug,saved)}catch{}}if(saved){try{chatMessages=await api('/api/session/'+enc(saved)+'/messages');chatSession=saved}catch{sessionStorage.removeItem('csai-session-'+slug)}}$('#app').innerHTML=`<div class="${publicChatClass()}">${phone(pub)}</div>`;setInterval(async()=>{if(!chatSession||sending||$('#booking-box'))return;try{const pollingToken=chatSession;let ms=await api('/api/session/'+enc(pollingToken)+'/messages');if(pollingToken!==chatSession)return;if(ms.length!==chatMessages.length){chatMessages=ms;$('#messages').innerHTML=welcomeMarkup(pub)+ms.map(m=>photoBubble(m,'customer')).join('');$('#messages').scrollTop=$('#messages').scrollHeight}}catch{}},4000);return}try{await refresh();if(sessionStorage.getItem('csai-desk-return')&&!inboxDesk()){sessionStorage.removeItem('csai-desk-return');location.replace('/?desk=1#consultation-center');return;}if(sessionStorage.getItem('csai-staff-invite'))history.replaceState(null,'',location.pathname+'#staff-desk');selectedPlan=me.plan==='free'?'lite':me.plan;selectedAdd=new Set(me.addons);}catch(x){if(x.status!==401)throw x}await render()}catch(x){$('#app').innerHTML=`<div class="hero"><div class="hero-inner"><h1>CS AI</h1><p class="error">${e(x.message)}</p><a href="/">처음으로</a></div></div>`}}
+async function customerChatPage(){
+ const html=await preview();
+ const brand=previewAgent?(await api('/api/agents/list')).agents.find(a=>a.id===previewAgent&&a.available):null;
+ const appearance=brand?null:await api('/api/appearance');
+ const canOpen=me.public_access&&(brand?brand.enabled:me.enabled);
+ const link='/c/'+enc(brand?.slug||(has('custom_url')&&appearance?.alias)||me.slug);
+ const localTest=!brand&&cfg.demo&&!cfg.shared_test&&me.sample_tools&&me.sandbox_allowed;
+ return pageTop('고객 채팅 페이지','고객에게 제공하는 페이지형 상담창을 확인하세요.')+card('고객 상담 페이지 열기',canOpen?`<a class="ui-button primary" href="${e(link)}" target="_blank" rel="noopener noreferrer">공개 채팅 페이지 열기</a>`:helperText('공개 채팅이 활성화되면 실제 고객 페이지를 열 수 있습니다.')+(localTest?btn('현재 계정으로 공개 링크 테스트','enableLocalPublicLinkTest()','primary'):''))+html;
+}
+
+async function renderView(){captureEducationDraft();let id=++renderId;const requestedRoute=location.hash.slice(1)||'dashboard',nextRoute=normalizeMenuRoute(requestedRoute);if(nextRoute!==requestedRoute)history.replaceState(history.state,'','#'+nextRoute);if(activeTemporary&&!['inbox','consultation-center'].includes(nextRoute)){await leaveTemporary();if(id!==renderId)return;}else if(activeTemporary&&activeTemporary.id!==threadId){await leaveTemporary();if(id!==renderId)return;}route=nextRoute;if(inboxDesk()&&route==='inbox')route='consultation-center';if(!me){$('#app').innerHTML=home();DBMotion.mountWeightWave($('.landing-wordmark'));return}CSAISetup.initialize();if(id!==renderId)return;let views={dashboard:businessDashboard,'service-notices':serviceNoticePage,commerce:commercePage,setup:qualityHome,education,style,preview:()=>preview(),'chat-page':customerChatPage,stats:statsPage,reports:reportsPage,test:()=>preview(true),inbox,'consultation-center':inbox,'reply-assistant':replyAssistantPage,alerts,settings,calendar,team:teamPage,'staff-desk':staffDesk,fields:fieldsPage,'booking-settings':bookingSettings,customers,channels,developer,pricing,features,'service-plan':servicePlanPage,'special-preview':specialPreviewPage,credits,addons,allinone,orders,agents,invites,costs,'quick-purchase':quickPurchase};try{
+ if(!addonHistoryPolicy&&['pricing','features','addons','allinone'].includes(route)){
+  const policy=await api('/api/history-policy').catch(()=>null);
+  if(id!==renderId)return;
+  addonHistoryPolicy=policy;
+ }
+ let html=await (views[route]||education)();if(id!==renderId)return;captureEducationDraft();$('#app').innerHTML=inboxDesk()&&inboxCenter()?inboxDeskShell(html):shell(html);prioritizePaidPreviews();const quickTotal=$('#quick-purchase-total');if(quickTotal)updateQuickPurchase(quickTotal.closest('form'));restoreEducationDraft();updatePrice();mountCalendarMotion();mountInboxPullRefresh();mountCenterSplitter();mountSettingsStack();if(pendingPaidFeature?.destination===route){const {target}=pendingPaidFeature;pendingPaidFeature=null;focusPaidFeature(target);}const ownerChat=$('.inbox-conversation');if(ownerChat){ownerChat.scrollTop=ownerChat.scrollHeight;if(inboxWorkspace())void pollInbox(true);}requestAnimationFrame(fitPreviewToScreen);}catch(x){if(id===renderId)$('#app').innerHTML=shell(card('오류',`<p class="error">${e(x.message)}</p>${btn('다시 시도','render()')}`))}}
+async function init(){try{if(location.hash.startsWith('#staff-invite=')){sessionStorage.setItem('csai-staff-invite',location.hash.slice(14));history.replaceState(null,'',location.pathname+'#staff-desk')}if(location.hash.startsWith('#invite=')){sessionStorage.setItem('csai-invite',location.hash.slice(8));history.replaceState(null,'',location.pathname+'#education')}const configRequest=api('/api/config');if(publicMode){cfg=await configRequest;$('#app-design-system').media='all';pub=await api('/api/public/'+enc(slug));let saved=sessionStorage.getItem('csai-session-'+slug);if(!saved){try{const r=await api('/api/customer/resume',{slug,action:'load'});saved=r.token||null;if(saved)sessionStorage.setItem('csai-session-'+slug,saved)}catch{}}if(saved){try{chatMessages=await api('/api/session/'+enc(saved)+'/messages');chatSession=saved}catch{sessionStorage.removeItem('csai-session-'+slug)}}$('#app').innerHTML=`<div class="${publicChatClass()}">${phone(pub)}</div>`;setInterval(async()=>{if(!chatSession||sending||$('#booking-box'))return;try{const pollingToken=chatSession;let ms=await api('/api/session/'+enc(pollingToken)+'/messages',undefined,undefined,{background:true});if(pollingToken!==chatSession)return;if(ms.length!==chatMessages.length){chatMessages=ms;$('#messages').innerHTML=welcomeMarkup(pub)+ms.map(m=>photoBubble(m,'customer')).join('');$('#messages').scrollTop=$('#messages').scrollHeight}}catch{}},4000);return}await Promise.all([configRequest.then(config=>{cfg=config;}),refresh().catch(error=>{if(error.status!==401)throw error;})]);if(me){if(sessionStorage.getItem('csai-desk-return')&&!inboxDesk()){sessionStorage.removeItem('csai-desk-return');location.replace('/?desk=1#consultation-center');return;}if(sessionStorage.getItem('csai-staff-invite'))history.replaceState(null,'',location.pathname+'#staff-desk');selectedPlan=me.plan==='free'?'lite':me.plan;selectedAdd=new Set(me.addons);}await render()}catch(x){$('#app').innerHTML=`<div class="hero"><div class="hero-inner"><h1>CS AI</h1><p class="error">${e(x.message)}</p><a href="/">처음으로</a></div></div>`}}
 /* v0.2 operational UI */
 function resources(){return (route==='calendar'?calendarProfile?.resources:null)||me?.settings.resources||[{id:'default',name:'기본 담당자'}]}
 function clearSlots(){if($('#slots'))$('#slots').innerHTML=''}
@@ -2824,22 +3916,23 @@ function addTrainingReviewRow(form,key){
  list.insertAdjacentHTML('beforeend',reviewRow(key,key==='faq'?{}:''));
  list.lastElementChild.querySelector('textarea').focus();
 }
-async function reviewModal(id){await act(async()=>{
- const [jobs,comparison]=await Promise.all([api('/api/training'),api('/api/quality/training/'+id+'/compare')]);
- const job=jobs.find(item=>item.id===id&&item.state==='review');
- if(!job?.result)throw Error('검토 중인 교육 초안만 수정할 수 있습니다.');
+async function reviewModal(id,published=false){await act(async()=>{
+ const [jobs,comparison]=await Promise.all([api('/api/training'),published?null:api('/api/quality/training/'+id+'/compare')]);
+ const job=jobs.find(item=>item.id===id&&item.state===(published?'published':'review'));
+ if(!job?.result)throw Error('수정할 교육 결과를 찾을 수 없어요.');
  const d=comparison;
- const notes=helperText(`새 FAQ ${d.added_questions.length}개 · 중복 ${d.duplicates.length}개 · 기존 답변 충돌 ${d.conflicts.length}개`)+
+ const notes=published?'':helperText(`새 FAQ ${d.added_questions.length}개 · 중복 ${d.duplicates.length}개 · 기존 답변 충돌 ${d.conflicts.length}개`)+
   d.conflicts.map(x=>`<div class="line"><b>${e(x.question)}</b><p>기존: ${e(x.previous)}</p><p>초안: ${e(x.proposed)}</p></div>`).join('');
- const editor=`<form class="training-review-form ui-stack" data-training-id="${e(id)}" onsubmit="event.preventDefault();saveTrainingReview(this)">
-  ${helperText('말투, 규칙, 질문과 답변을 직접 고칠 수 있습니다. 수정 저장과 승인에는 AI 호출이나 추가 차감이 없습니다.')}
+ const editor=`<form class="training-review-form ui-stack" data-training-id="${e(id)}" data-published="${published}" onsubmit="event.preventDefault();saveTrainingReview(this)">
+  ${helperText(published?'말투, 응대 규칙과 모범 답변을 직접 수정할 수 있어요. 저장하면 상담에 바로 반영되고 크레딧은 차감되지 않아요.':'말투, 규칙, 질문과 답변을 직접 고칠 수 있습니다. 수정 저장과 승인에는 AI 호출이나 추가 차감이 없습니다.')}
   ${label('상담 말투',`<textarea id="review-style" maxlength="1000">${e(job.result.style)}</textarea>`)}
   ${reviewGroup('rules',job.result)}
   ${reviewGroup('faq',job.result)}
-  ${accordion('기존 답변 비교 및 확인 필요 항목',notes+reviewGroup('conflicts',job.result))}
-  ${actionFooter(['<button class="ui-button primary" type="submit">수정 저장</button>'])}
+  ${accordion(published?'확인 필요 항목':'기존 답변 비교 및 확인 필요 항목',notes+reviewGroup('conflicts',job.result))}
+  ${actionFooter([`<button class="ui-button primary" type="submit">${published?'저장 및 상담에 반영':'수정 저장'}</button>`])}
  </form>`;
- modal('교육 초안 수정',editor,{dismissOnBackdrop:false});
+ const dialog=modal(published?'반영 내용 수정':'교육 초안 수정',editor,{dismissOnBackdrop:false,canClose:()=>!dialog?.querySelector('[type=submit]')?.disabled});
+ if(dialog&&published)dialog.querySelector('form').previousTrainingResult=job.result;
 })}
 async function saveTrainingReview(form){
  const button=form.querySelector('[type="submit"]');
@@ -2853,8 +3946,13 @@ async function saveTrainingReview(form){
   const result={style:form.querySelector('#review-style').value,rules:list('rules'),faq,conflicts:list('conflicts')};
   button.disabled=true;button.setAttribute('aria-busy','true');
   try{
-   await api('/api/training/'+enc(form.dataset.trainingId)+'/review',{result},'PATCH');
-   form.closest('.modal')?.remove();toast('교육 초안을 수정했습니다.');await render();
+   const published=form.dataset.published==='true';
+   const path='/api/training/'+enc(form.dataset.trainingId)+(published?'/published':'/review');
+   await api(path,published?{result,previous:form.previousTrainingResult}:{result},'PATCH');
+   form.closest('.modal')?.remove();
+   toast(published?'수정한 내용을 상담에 반영했어요.':'교육 초안을 수정했습니다.');
+   if(published)educationFocus={job:form.dataset.trainingId};
+   await render();
   }finally{button.disabled=false;button.removeAttribute('aria-busy');}
  });
 }
@@ -2862,7 +3960,78 @@ const oldEducation=education;education=async function(){let html=await oldEducat
 async function restoreVersion(id){if(!confirm('이전 교육 규칙으로 복원할까요? 현재 버전도 자동 백업됩니다.'))return;await act(async()=>{await api('/api/knowledge/versions/'+id+'/restore',{});render()})}
 async function decideChange(id,action){await act(async()=>{await api(calendarAgent?'/api/brand-calendar/'+enc(calendarAgent)+'/changes/'+enc(id):'/api/booking-changes/'+enc(id),{action});render()})}
 async function customerBookings(){await act(async()=>{let t=await getChatSession(),r=await api('/api/customer/bookings/'+enc(t));modal('내 예약',r.bookings.map(b=>`<div class="line"><b>${e(states[b.status])} · ${e(new Date(b.start).toLocaleString())}</b>${b.fields.map(f=>`<p>${e(f.label)}: ${e(b.payload[f.key]||'')}</p>`).join('')}${r.canChange&&b.status==='confirmed'?actionGroup({keepSize:true},btn('변경 요청',`customerChange('${b.id}','change')`),btn('취소 요청',`customerChange('${b.id}','cancel')`)):''}${r.canRecover!==false&&['confirmed','pending','pending_payment'].includes(b.status)?btn('복구 코드 발급',`issueRecovery('${b.id}')`):''}</div>`).join('')+(r.bookings.length?'':'<p>이 브라우저 세션에 등록된 예약이 없습니다.</p>')+r.requests.map(x=>`<p class="muted">${x.action==='cancel'?'취소':'변경'} 요청: ${e(x.state==='pending'?'승인 대기':x.state==='approved'?'승인 완료':'거절')}</p>`).join('')+(r.canRecover!==false?btn('다른 기기 예약 불러오기','recoverModal()'):'<p class="muted">추가 브랜드의 다른 기기 예약 복구는 담당자에게 문의하세요.</p>')+'<p class="muted">외부 플랫폼의 환불은 해당 판매처에서 진행하세요.</p>')})}
-function customerChange(id,action){modal(action==='cancel'?'예약 취소 확인':'예약 변경 확인',(action==='change'?label('변경할 업체 현지 시간',input('customer-start','','datetime-local')):'<p>예약 취소를 요청합니다. 결제 환불은 별도입니다.</p>')+btn('확인 및 요청',`act(async()=>{let r=await api('/api/customer/bookings/${id}/change',{token:chatSession,action:'${action}',start:$('#customer-start')?.value||'',confirmed:true});toast(r.state==='approved'?'요청 처리 완료':'업체 승인 대기');await customerBookings()})`,'primary'))}
+function customerChange(id,action){
+ if(action==='cancel'){
+  modal('예약 취소 확인',helperText('예약 취소를 요청합니다. 결제 환불은 별도입니다.')+
+   actionFooter([btn('확인 및 요청',`submitCustomerChange('${id}','cancel')`,'primary')],{divided:false}));
+  return;
+ }
+ modal('예약 변경 확인',`<form id="customer-change-form" data-booking="${e(id)}" onsubmit="event.preventDefault();submitCustomerChange(this.dataset.booking,'change')">
+  ${stack(label('변경할 날짜',input('customer-change-date','','date').replace('<input','<input required onchange="loadCustomerChangeSlots(this.form)"'),{hint:'업체 현지 시간 기준'})+
+    '<div id="customer-change-slots" aria-live="polite">'+helperText('날짜를 선택하면 가능한 시간을 조회합니다.')+'</div>')}
+  ${actionFooter(['<button type="submit" class="ui-button primary" disabled>확인 및 요청</button>'])}
+ </form>`);
+}
+
+async function loadCustomerChangeSlots(form){
+ const date=form.querySelector('#customer-change-date');
+ const results=form.querySelector('#customer-change-slots');
+ const submit=form.querySelector('button[type=submit]');
+ const selectedDate=date.value;
+ submit.disabled=true;
+ if(!selectedDate){
+  results.removeAttribute('aria-busy');
+  results.innerHTML=helperText('날짜를 선택하면 가능한 시간을 조회합니다.');
+  return;
+ }
+ results.setAttribute('aria-busy','true');
+ results.innerHTML=helperText('가능한 시간을 조회하는 중입니다.');
+ const loading=results.firstElementChild;
+ let slots;
+ try{
+  slots=await api('/api/booking/availability',{token:await getChatSession(),date:selectedDate,change_booking_id:form.dataset.booking});
+ }catch(err){
+  if(form.isConnected&&results.firstElementChild===loading){
+   results.removeAttribute('aria-busy');
+   results.innerHTML=helperText(err.message)+actionGroup(btn('다시 조회',`this.form.querySelector('#customer-change-date').focus();loadCustomerChangeSlots(this.form)`));
+  }
+  return;
+ }
+ if(!form.isConnected||results.firstElementChild!==loading)return;
+ results.removeAttribute('aria-busy');
+ results.innerHTML=slots.length
+   ?label('변경할 시간',select('customer-change-time',[['','시간 선택'],...slots.map(time=>[time,time])],'')
+     .replace('<select','<select required onchange="this.form.querySelector(\'button[type=submit]\').disabled=!this.value"'))
+   :emptyState('다른 날짜를 선택해 주세요.',{title:'변경 가능한 시간이 없습니다',icon:'calendar-days'});
+}
+
+async function submitCustomerChange(id,action){
+ const form=$('#customer-change-form');
+ const dateField=form?.querySelector('#customer-change-date');
+ const timeField=form?.querySelector('#customer-change-time');
+ const date=dateField?.value;
+ const time=timeField?.value;
+ const submit=form?.querySelector('button[type=submit]');
+ if(action==='change'&&(!date||!time||submit.disabled))return;
+ if(submit){
+  dateField.disabled=true;
+  timeField.disabled=true;
+  submit.disabled=true;
+  submit.setAttribute('aria-busy','true');
+ }
+ await act(async()=>{
+  const r=await api('/api/customer/bookings/'+enc(id)+'/change',{
+   token:await getChatSession(),action,start:action==='change'?date+'T'+time:'',confirmed:true,
+  });
+  toast(r.state==='approved'?'요청 처리 완료':'업체 승인 대기');
+  await customerBookings();
+ });
+ if(submit?.isConnected){
+  dateField.disabled=false;
+  submit.removeAttribute('aria-busy');
+  await loadCustomerChangeSlots(form);
+ }
+}
 async function customerRequest(){await act(async()=>{let t=await getChatSession(),rs=await api('/api/customer/requests/'+enc(t));if(!rs.length)throw Error('등록 가능한 업무가 없습니다.');modal('업무 요청',label('유형',select('req-kind',rs.map(k=>[k,({quote:'견적 요청',complaints:'불만·민원',tasks:'기타 요청'})[k]]),rs[0]))+label('제목',input('req-title'))+label('상세 내용',ta('req-detail'))+btn('확인 및 접수',"act(async()=>{let r=await api('/api/customer/requests',{token:chatSession,kind:val('req-kind'),title:val('req-title'),details:val('req-detail'),confirmed:true});$('.modal').remove();toast(r.duplicate?'이미 접수된 요청이 있습니다.':'요청이 접수되었습니다.')})",'primary'))})}
 async function convertModal(){await act(async()=>{let t=await api('/api/inbox/'+threadId),ks=['crm','quote','tasks','leads','complaints'].filter(has);modal('상담에서 업무 등록',label('분류',select('convert-kind',ks.map(k=>[k,cfg.catalog.addons.find(x=>x.id===k).name]),ks[0]))+label('제목',input('convert-title',(t.messages.find(x=>x.role==='user')?.body||'상담 요청').slice(0,120)))+label('내용',ta('convert-detail',t.messages.map(x=>x.role+': '+x.body).join('\n').slice(0,2000)))+btn('등록',"act(async()=>{let r=await api('/api/inbox/'+threadId+'/work',{kind:val('convert-kind'),title:val('convert-title'),details:val('convert-detail')});$('.modal').remove();toast(r.duplicate?'이미 등록된 업무입니다.':'업무 등록 완료')})",'primary'))})}
 async function workEdit(id){await act(async()=>{let w=(await api(workPath())).find(x=>x.id===id);modal('업무 수정',label('제목',input('edit-title',w.title))+label('내용',ta('edit-details',w.details))+label('상태',select('edit-status',[['open','진행 중'],['pending','대기'],['resolved','완료']],w.status))+btn('저장',`act(async()=>{await api(workPath('${id}'),{title:val('edit-title'),details:val('edit-details'),status:val('edit-status')},'PATCH');$('.modal').remove();render()})`,'primary'))})}
@@ -2901,7 +4070,12 @@ function checkoutSummary(order,change){
   const addons=[...cfg.catalog.addons,...cfg.catalog.packages];
   rows.push(['상담 구독',plan?.name||item.plan]);
   if(item.addons.length)rows.push(['추가 기능',item.addons.map(id=>addons.find(addon=>addon.id===id)?.name||id).join(', ')]);
-  if(item.brand_quantity)rows.push(['추가 브랜드 수량',item.brand_quantity+'개']);
+  if(item.brand_quantity||item.preset==='best_full')rows.push(['추가 브랜드 수량',(item.brand_quantity||1)+'개']);
+  if(item.preset==='best_full'){
+   rows.push(['월 구독료',money(item.monthly)],['교육 크레딧 (1회)',item.education.quantity.toLocaleString('ko-KR')+' C']);
+   for(const pack of item.messages)rows.push([pack.name+' (1회)',pack.quantity.toLocaleString('ko-KR')+'건']);
+   rows.push(['첫 충전 합계',money(item.one_time)]);
+  }
   if(change){
    rows.push(['기존 월 요금',money(change.current_monthly)],['변경 후 월 요금',money(change.next_monthly)],['월 차액',money(change.monthly_delta)]);
    if(change.estimated_upgrade_proration!==null)rows.push(['잔여 기간 추가요금 참고값',money(change.estimated_upgrade_proration)]);
@@ -2912,6 +4086,8 @@ function checkoutSummary(order,change){
   rows.push(['교육 크레딧',item.quantity.toLocaleString('ko-KR')+' C']);
  }else if(order.kind==='memory_import'){
   rows.push(['상품','외부 AI 기억 이전 이용권']);
+ }else if(order.kind==='special_learning'){
+  rows.push(['상품','SPECIAL Advanced Learning'],['포함량','월 '+item.monthly_credits+' 테스트 크레딧']);
  }else{
   rows.push(['메시지 충전',item.name+' · '+item.quantity.toLocaleString('ko-KR')+'건']);
  }
@@ -2923,7 +4099,7 @@ function showCheckout(order,change=null){
  modal('테스트 주문 확인',`<form class="ui-flow-body" onsubmit="event.preventDefault();finishCheckout(this)" onchange="syncCheckoutConfirmation(this)">
   ${flowNotice('테스트 환경입니다. 실제 결제되지 않습니다.','development')}
   ${checkoutSummary(order,change)}
-  ${change?helperText('테스트 주문은 전체 월 요금으로 표시됩니다. 실제 일할 결제·차기 적용은 PG 연결 및 검증 후 제공됩니다.'):''}
+  ${change?helperText('테스트 주문에는 전체 월 요금이 적용됩니다. 실제 일할 결제·차기 적용은 PG 연결 및 검증 후 제공됩니다.'):''}
   <a class="ui-flow-return" href="/policies/billing" target="_blank" rel="noopener">결제·해지·환불 안내 보기</a>
   ${checkbox('checkout-confirm','주문 내역과 테스트 결제임을 확인했습니다.',{className:'ui-checkout-confirm'})}
   ${flowActions('<button type="submit" class="ui-button primary" disabled>테스트 결제 완료</button>',
@@ -2990,15 +4166,171 @@ async function cancelCheckout(form){
   syncCheckoutConfirmation(form);
  }
 }
-async function orders(){let r=await api('/api/billing/history');return pageTop('주문 및 구독 내역','테스트 결제 내역입니다. 실제 청구되지 않습니다.')+billingTabs()+card('구독 상태',r.subscription?`<p>이용 종료: ${e(new Date(r.subscription.period_end*1000).toLocaleString())}</p><p>${r.subscription.cancel_at_end?'기간 종료 후 해지 예정':'테스트 구독 · 자동 갱신 없음'}</p>${!r.subscription.cancel_at_end&&r.subscription.period_end*1000>Date.now()?btn('기간 종료 후 해지',"act(async()=>{await api('/api/billing/subscription/cancel',{});render()})"):''}`:'<p>주문으로 생성된 구독이 없습니다.</p>')+card('주문 내역',r.orders.map(o=>`<div class="line"><b>${e(o.kind==='assistance'?'연동 대행':o.kind)} · ${money(o.amount)}</b><p>${e(o.kind==='assistance'?({review:'확인 요청 접수',pending:'결제 대기',paid:'대행 접수 완료'}[o.status]||o.status):o.status)} · ${e(new Date(o.created*1000).toLocaleString())}</p>${o.status==='pending'&&me.sandbox_allowed?actionGroup({keepSize:true},btn('테스트 주문 확인',`resumeCheckout('${o.id}')`),btn('취소',`act(async()=>{await api('/api/billing/orders/${o.id}/cancel',{});render()})`),btn('결제 실패 테스트',`sandboxFail('${o.id}')`)):o.status==='paid'&&me.sandbox_allowed?btn('환불 테스트',`sandboxRefund('${o.id}')`):''}</div>`).join('')||'<p>주문 내역 없음</p>')+card('메시지 충전 잔액',r.messages.map(m=>`<p>${e(m.kind)} ${m.n}건</p>`).join('')||'<p>충전 내역 없음</p>')+card('메시지 테스트 충전',me.sandbox_allowed?cfg.catalog.messages.map((m,i)=>`<div class="row between line"><span>${e(m.name)} ${m.quantity}건 · ${money(m.price)}</span>${btn('선택',`act(async()=>{let m=cfg.catalog.messages[${i}];await openCheckout({kind:'message',name:m.name,quantity:m.quantity})})`)}</div>`).join('')+'<p class="muted">메시지 충전 후 알림 화면에서 수신 설정을 진행하세요. 실제 발송은 외부 서비스 설정 및 검증이 필요합니다.</p>':'<p>실제 결제 미연결</p>')}
+async function orders(){let r=await api('/api/billing/history');return pageTop('주문 및 구독 내역','테스트 결제 내역입니다. 실제 청구되지 않습니다.')+billingTabs()+card('구독 상태',r.subscription?`<p>이용 종료: ${e(new Date(r.subscription.period_end*1000).toLocaleString())}</p><p>${r.subscription.cancel_at_end?'기간 종료 후 해지 예정':'테스트 구독 · 자동 갱신 없음'}</p>${!r.subscription.cancel_at_end&&r.subscription.period_end*1000>Date.now()?btn('기간 종료 후 해지',"act(async()=>{await api('/api/billing/subscription/cancel',{});render()})"):''}`:'<p>주문으로 생성된 구독이 없습니다.</p>')+card('주문 내역',r.orders.map(o=>`<div class="line"><b>${e(o.kind==='assistance'?'연동 대행':o.kind==='special_learning'?'SPECIAL Advanced Learning':o.kind)} · ${money(o.amount)}</b><p>${e(o.kind==='assistance'?({review:'확인 요청 접수',pending:'결제 대기',paid:'대행 접수 완료'}[o.status]||o.status):o.status)} · ${e(new Date(o.created*1000).toLocaleString())}</p>${o.status==='pending'&&me.sandbox_allowed?actionGroup({keepSize:true},btn('테스트 주문 확인',`resumeCheckout('${o.id}')`),btn('취소',`act(async()=>{await api('/api/billing/orders/${o.id}/cancel',{});render()})`),btn('결제 실패 테스트',`sandboxFail('${o.id}')`)):o.status==='paid'&&me.sandbox_allowed?btn('환불 테스트',`sandboxRefund('${o.id}')`):''}</div>`).join('')||'<p>주문 내역 없음</p>')+card('메시지 충전 잔액',r.messages.map(m=>`<p>${e(m.kind)} ${m.n}건</p>`).join('')||'<p>충전 내역 없음</p>')+card('메시지 테스트 충전',me.sandbox_allowed?cfg.catalog.messages.map((m,i)=>`<div class="row between line"><span>${e(m.name)} ${m.quantity}건 · ${money(m.price)}</span>${btn('선택',`act(async()=>{let m=cfg.catalog.messages[${i}];await openCheckout({kind:'message',name:m.name,quantity:m.quantity})})`)}</div>`).join('')+'<p class="muted">메시지 충전 후 알림 화면에서 수신 설정을 진행하세요. 실제 발송은 외부 서비스 설정 및 검증이 필요합니다.</p>':'<p>실제 결제 미연결</p>')}
 
-async function googleCalendarModal(){await act(async()=>{let r=await api('/api/integrations/calendar');modal('구글 캘린더 연결',`<p>${r.connected?'연결됨':r.configured?'연결 준비 완료':'환경변수 설정 필요'}</p><p class="muted">연결된 기본 캘린더의 외부 일정과 예약 충돌을 확인하고, CS AI 예약을 자동 동기화할 수 있습니다.</p>${r.configured?btn('Google 권한 연결',"location.href='/auth/calendar/connect'",'primary'):''}${r.connected?btn('외부 일정 조회','previewCalendar()')+`<div class="line"><label><input class="check" type="checkbox" id="gc-auto" ${r.policy.auto_sync?'checked':''}> 예약 자동 동기화</label><label><input class="check" type="checkbox" id="gc-busy" ${r.policy.block_busy?'checked':''}> 외부 일정 충돌 차단</label><p class="muted">${r.worker_enabled?'자동 워커 설정됨':'자동 워커 환경 설정 필요'} · 조회 범위 90일 · 5분 이상 지난 외부 일정은 예약 차단</p>${r.policy.error?`<p class="error">${e(r.policy.error)}</p>`:''}${r.errors.length?`<p class="error">동기화 재확인 필요 ${r.errors.length}건</p>`:''}</div>`+actionGroup({keepSize:true},btn('자동 연동 설정 저장','saveCalendarPolicy()','primary'),btn('외부 일정 새로고침','refreshCalendarBusy()'),btn('연결 해제',"act(async()=>{await api('/api/integrations/calendar/disconnect',{});$('.modal').remove();render()})")):''}<div id="calendar-external"></div>`)})}
+async function googleCalendarModal(){await act(async()=>{let r=await api('/api/integrations/calendar');channelConnectionModal('google_calendar','구글 캘린더 연결',`<p>${r.connected?'연결됨':r.configured?'연결 준비 완료':'환경변수 설정 필요'}</p><p class="muted">연결된 기본 캘린더의 외부 일정과 예약 충돌을 확인하고, CS AI 예약을 자동 동기화할 수 있습니다.</p>${r.configured?btn('Google 권한 연결',"location.href='/auth/calendar/connect'",'primary'):''}${r.connected?btn('외부 일정 조회','previewCalendar()')+`<div class="line"><label><input class="check" type="checkbox" id="gc-auto" ${r.policy.auto_sync?'checked':''}> 예약 자동 동기화</label><label><input class="check" type="checkbox" id="gc-busy" ${r.policy.block_busy?'checked':''}> 외부 일정 충돌 차단</label><p class="muted">${r.worker_enabled?'자동 워커 설정됨':'자동 워커 환경 설정 필요'} · 조회 범위 90일 · 5분 이상 지난 외부 일정은 예약 차단</p>${r.policy.error?`<p class="error">${e(r.policy.error)}</p>`:''}${r.errors.length?`<p class="error">동기화 재확인 필요 ${r.errors.length}건</p>`:''}</div>`+actionGroup({keepSize:true},btn('자동 연동 설정 저장','saveCalendarPolicy()','primary'),btn('외부 일정 새로고침','refreshCalendarBusy()'),btn('연결 해제',"act(async()=>{await api('/api/integrations/calendar/disconnect',{});$('.modal').remove();render()})")):''}<div id="calendar-external"></div>`)})}
 async function previewCalendar(){await act(async()=>{let r=await api('/api/integrations/calendar/preview');$('#calendar-external').innerHTML=r.map(x=>`<div class="line">${e(x.start.dateTime||x.start.date)} ~ ${e(x.end.dateTime||x.end.date)} ${x.owned?'· CS AI':''}</div>`).join('')||'<p>예정 일정 없음</p>'})}
 async function syncCalendar(id){await act(async()=>{let r=await api('/api/integrations/calendar/sync/'+id,{});toast(r.status==='deleted'?'외부 예약 삭제 처리':'구글 캘린더 동기화 완료')})}
 function kakaoChatbotNotice(){return '<div class="line"><strong>카카오톡에서도 나의 CS AI 상담사</strong><p>기존 카카오 채널에서 고객이 AI에 질문하면 CS AI에 교육한 지식과 상담 스타일을 바탕으로 답변합니다. AI로 전달된 질문과 답변은 통합 상담함에서 확인할 수 있습니다.</p><p>CS AI에서는 사람의 직접 발송을 지원하지 않습니다. 수동 상담과 수동 기록은 카카오 채널 관리자센터에서 확인하세요. 챗봇 응답 범위와 예약 화면 등은 카카오 API 지원 범위에 따릅니다.</p><a href="https://chatbot.kakao.com/" target="_blank" rel="noopener noreferrer">카카오 챗봇 관리자센터</a></div>'}
 let liveChannelAgent='';
-async function liveChannelModal(k,agent=''){await act(async()=>{const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available):[];let r=await api('/api/integrations/channels/'+k+'?agent='+enc(agent));liveChannelAgent=agent;modal(k==='naver'?'네이버 톡톡 연결':'카카오 AI 챗봇 연결',brandSelect('live-channel-brand',brands,agent,`liveChannelModal('${k}',this.value)`)+channelSetupGuide(k)+(k==='kakao'?kakaoChatbotNotice():'')+label(k==='naver'?'파트너 ID':'봇 ID',input('channel-partner',r.partner))+ (k==='naver'?label('보내기 API Authorization',input('channel-secret','','password')):'')+`<p class="muted">${r.configured?'HTTPS 연동 허용 환경':'실제 웹훅 비활성화 · 키 설정 및 HTTPS 필요'}</p><label><input type="checkbox" class="check" id="channel-active" ${r.active?'checked':''}> 실제 수신 활성화</label>`+btn('설정 저장',`saveLiveChannel('${k}')`,'primary')+(r.saved?label('Webhook / 스킬 URL (비공개)',input('channel-webhook',r.webhook))+btn('연결 해제',`act(async()=>{await api('/api/integrations/channels/${k}/disconnect?agent='+enc(liveChannelAgent),{});$('.modal').remove();render()})`):'')+`<p class="muted">실제 공급자 인증과 권한 검증 전 운영에 사용하지 마세요. 카카오 AI 챗봇은 승인된 콜백 설정이 필요합니다. AI에 전달된 상담만 기록하며 사람 답변 기록은 가져오지 않습니다.</p>`+r.jobs.map(j=>`<div class="line">${e(j.status)} ${e(j.error)}</div>`).join(''))})}
-async function saveLiveChannel(k){await act(async()=>{await api('/api/integrations/channels/'+k,{agent:liveChannelAgent,partner:val('channel-partner'),credential:$('#channel-secret')?.value||'',active:checked('channel-active')});await liveChannelModal(k,liveChannelAgent)})}
+function naverChannelModalContent(r,brands,agent){
+ const partnerLink='<a class="ui-button secondary ui-sm" href="https://partner.talk.naver.com/" target="_blank" rel="noopener noreferrer">파트너센터 열기</a>';
+ const ready=r.configured?'저장한 뒤 수신 URL을 네이버의 이벤트 받을 URL에 등록하고 send 이벤트를 선택하세요.':
+  '이 로컬 URL은 CS AI에서 준비 상태를 확인하는 용도예요. 네이버에 등록하려면 공개 HTTPS 주소가 필요해요.';
+ const dialog=channelConnectionModal('naver','네이버 톡톡 연결',stack(
+  brandSelect('live-channel-brand',brands,agent,`liveChannelModal('naver',this.value)`)+
+  helperText('준비하기로 수신 URL을 만든 뒤, 파트너센터의 연동 관리 → 챗봇 API 설정에서 파트너 ID와 보내기 API Authorization을 가져오세요.')+
+  actionGroup(r.saved?'':btn('준비하기',`prepareNaverChannel(this,'${e(agent)}')`,'primary ui-sm'),partnerLink)+
+  `<div id="naver-prepare-result" aria-live="polite"${r.saved?'':' hidden'}>${r.saved?naverPreparedUrl(r.webhook,r.configured,true):''}</div>`+
+  stack(label('파트너 ID',input('channel-partner',r.partner))+
+   label('보내기 API Authorization',input('channel-secret','','password')))+
+  actionFooter([r.configured?checkbox('channel-active','실제 수신 활성화',{checked:r.active}):'',
+   '<button type="button" class="ui-button primary" data-save-naver>설정 저장</button>'],{divided:false})+
+  (!r.configured?helperText('로컬에서는 메시지 테스트를 이용할 수 있어요.'):'')+
+  helperText(ready)+
+  `<div data-naver-save-status role="status">${r.saved?helperText(r.active?'설정 저장됨 · 실제 수신 활성화됨':'설정 저장됨 · 실제 수신 대기') :''}</div>`+
+  r.jobs.map(j=>`<div class="line">${e(j.status)} ${e(j.error)}</div>`).join('')
+ ),{canClose:()=>!dialog?.querySelector('[data-save-naver]')?.disabled});
+ const save=dialog?.querySelector('[data-save-naver]');
+ save?.addEventListener('click',()=>saveNaverChannel(save,agent));
+}
+async function saveNaverChannel(button,agent){
+ if(button.disabled)return;
+ const dialog=button.closest('.modal');
+ const status=dialog.querySelector('[data-naver-save-status]');
+ const partner=dialog.querySelector('#channel-partner').value.trim();
+ const credential=dialog.querySelector('#channel-secret');
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ status.textContent='설정을 저장하고 있어요…';
+ try{
+  const saved=await api('/api/integrations/channels/naver',{
+   agent,partner,credential:credential.value,active:dialog.querySelector('#channel-active')?.checked||false,
+   prepared:dialog.dataset.prepared,
+  });
+  if(!dialog.isConnected)return;
+  credential.value='';
+  button.disabled=false;
+  const badge=$('[data-naver-connection]');
+  if(!agent&&badge){
+   badge.innerHTML=naverConnectionBadge({...saved,saved:true});
+   const edit=badge.closest('.channel-item').querySelector('.ui-actions button:last-child');
+   if(edit){
+    edit.textContent='연동 수정';
+    edit.classList.remove('secondary');
+    edit.classList.add('primary');
+   }
+  }
+  modalDismissals.get(dialog)?.();
+  toast(saved.active?'톡톡 설정 완료 · 수신을 활성화했어요.':'톡톡 설정 완료 · 실제 수신 대기 중이에요.');
+ }catch(error){
+  status.textContent=error.message;
+  button.focus({preventScroll:true});
+ }finally{
+  button.disabled=false;
+  button.removeAttribute('aria-busy');
+  if(button.isConnected&&document.activeElement===document.body)button.focus({preventScroll:true});
+ }
+}
+function naverPreparedUrl(url,configured,saved=false){
+ const disconnect=saved?btn('연결 해제',"act(async()=>{await api('/api/integrations/channels/naver/disconnect?agent='+enc(liveChannelAgent),{});$('.modal').remove();render()})"):'';
+ return channelUrlRow('channel-webhook',configured?'수신 URL':'로컬 확인용 수신 URL',url,
+  copyButton(configured?'수신 URL 복사':'로컬 URL 복사','channel-webhook'),disconnect);
+}
+async function prepareNaverChannel(button,agent){
+ if(button.disabled)return;
+ const hadFocus=document.activeElement===button;
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ const dialog=button.closest('.modal');
+ try{
+  const result=await api('/api/integrations/channels/naver/prepare',{agent});
+  if(!dialog.isConnected)return;
+  dialog.dataset.prepared=result.prepared||'';
+  const output=dialog.querySelector('#naver-prepare-result');
+  output.innerHTML=naverPreparedUrl(result.webhook,result.configured);
+  output.hidden=false;
+ }catch(error){toast(error.message);}
+ finally{
+  button.disabled=false;button.removeAttribute('aria-busy');
+  if(hadFocus&&button.isConnected&&document.activeElement===document.body)button.focus({preventScroll:true});
+ }
+}
+function kakaoConnectionLabel(r) {
+  if (!r.saved) return '설정 전';
+  if (!r.active) return '설정 저장됨 · 수신 꺼짐';
+  return r.verified ? '연동 완료' : '설정 저장됨 · 카카오 응답 대기';
+}
+
+function updateKakaoConnectionRow(state, agent) {
+  if (agent) return;
+  const badge = $('[data-kakao-connection]');
+  if (!badge) return;
+  badge.innerHTML = state.saved ? statusBadge(kakaoConnectionLabel(state),state.active&&state.verified?'success':'neutral') : '';
+  const button = badge.closest('.channel-item')?.querySelector('.ui-actions button:last-child');
+  if (!button) return;
+  button.textContent = state.saved ? '연동 수정' : '연동 설정';
+  button.classList.toggle('primary',state.saved);
+  button.classList.toggle('secondary',!state.saved);
+}
+
+function watchKakaoConnection(badge, agent) {
+  if (!badge) return;
+  setTimeout(async () => {
+    if (!badge.isConnected) return;
+    try {
+      const state = await api('/api/integrations/channels/kakao?agent='+enc(agent), undefined, undefined, {background:true});
+      if (!badge.isConnected) return;
+      badge.textContent = kakaoConnectionLabel(state);
+      badge.dataset.tone = state.active && state.verified ? 'success' : 'neutral';
+      updateKakaoConnectionRow(state, agent);
+      if (!state.active || state.verified) return;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) return;
+    }
+    watchKakaoConnection(badge, agent);
+  }, 5000);
+}
+
+function kakaoChannelModalContent(r, brands, agent) {
+  updateKakaoConnectionRow(r, agent);
+  const saved = r.requested_active ?? r.active;
+  const receiveChecked = r.saved ? saved : r.configured;
+  const disconnect = r.saved ? btn('연결 해제', "act(async()=>{await api('/api/integrations/channels/kakao/disconnect?agent='+enc(liveChannelAgent),{});$('.modal').remove();render()})") : '';
+  const copy = r.saved
+    ? channelUrlRow('channel-webhook','스킬 URL (비공개)',r.webhook,copyButton('URL 복사','channel-webhook'),disconnect)
+    : '';
+  const steps = '<ol><li>카카오 챗봇 관리자센터에서 스킬을 만들고, 복사한 URL을 등록하세요.</li><li>CS AI가 답할 블록에 스킬을 연결하고 스킬데이터 사용과 Callback을 켠 뒤 저장하세요.</li><li>테스트 채널에 배포하고 카카오톡에서 질문을 보내 답장을 확인하세요.</li></ol>';
+  const manager = '<a class="ui-button secondary" href="https://chatbot.kakao.com/" target="_blank" rel="noopener noreferrer">카카오 챗봇 관리자센터 열기</a>';
+  const jobLabels = {sent: '발송 완료', queued: '발송 대기', running: '처리 중', failed: '발송 실패', held: '발송 보류'};
+  const history = r.jobs.map(job =>
+    '<div class="line">'+e(jobLabels[job.status] || '발송 상태 확인 필요')+
+    (job.error ? ' · '+e(job.error) : '')+'</div>'
+  ).join('');
+  channelConnectionModal('kakao','카카오 AI 챗봇 연결',
+    '<div class="ui-stack">'+brandSelect('live-channel-brand', brands, agent, "liveChannelModal('kakao',this.value)")+
+    '<section class="ui-section ui-stack"><h3>1. CS AI에서 준비</h3><div id="kakao-connection-status" role="status">'+statusBadge(kakaoConnectionLabel(r),r.active&&r.verified?'success':'neutral')+'</div>'+
+    '<div class="ui-inline kakao-bot-settings">'+label('봇 ID',input('channel-partner',r.partner))+
+    actionFooter([checkbox('channel-active','실제 수신 활성화',{checked:receiveChecked}),btn(r.saved?'설정 저장':'저장하고 URL 받기',"saveLiveChannel('kakao')",'primary')],{divided:false})+'</div>'+
+    (!r.configured?helperText('실제 수신에는 공개 HTTPS 주소와 서버 설정이 필요해요.'):
+      saved&&!r.active?helperText('실제 수신 요청을 저장했어요. 채팅창 공개 상태와 채널 이용 조건을 확인해 주세요.'):'')+
+    copy+'</section>'+
+    '<section class="ui-section ui-stack"><h3>2. 카카오에서 연결</h3>'+steps+
+    helperText('연결한 블록의 질문부터 답할 수 있어요. 기존 블록에 매칭되지 않는 질문도 받으려면 폴백 블록에 연결하세요.')+actionGroup(manager)+'</section>'+
+    accordion('연결 도움말 및 발송 기록',helperText('CS AI를 거친 AI 상담은 통합 상담함에서 확인할 수 있어요. 사람이 직접 답장할 때는 카카오 채널 관리자센터를 이용하세요.')+history)+
+    '</div>');
+  if (r.active && !r.verified) watchKakaoConnection($('#kakao-connection-status .ui-badge'), agent);
+}
+async function liveChannelModal(k, agent='') {
+  await act(async()=>{
+    const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available):[];
+    const r=await api('/api/integrations/channels/'+k+'?agent='+enc(agent));
+    liveChannelAgent=agent;
+    if(k==='naver') return naverChannelModalContent(r,brands,agent);
+    return kakaoChannelModalContent(r,brands,agent);
+  });
+}
+async function saveLiveChannel(k){await act(async()=>{await api('/api/integrations/channels/'+k,{agent:liveChannelAgent,partner:val('channel-partner'),credential:$('#channel-secret')?.value||'',active:$('#channel-active')?.checked||false,prepared:k==='naver'?$('.modal')?.dataset.prepared:undefined});await liveChannelModal(k,liveChannelAgent)})}
 
 function settingsAppearance(r){
  const logo=me.public_access?
@@ -3010,11 +4342,12 @@ function settingsAppearance(r){
   me.public_access&&r.logo?btn('로고 제거',"act(async()=>{await api('/api/appearance',{logo:''});render()})"):'',
  ],{divided:false});
  const design=has('design')?
-  label('채팅 테마',select('chat-theme',[['dark','기존 다크'],['toss','토스형'],['messenger','메신저형'],['premium','프리미엄형']],r.theme))+
+  chatSkinPicker('chat-theme',r.theme)+
   colorField('chat-color','상담창 테마 색상',r.color)+
+  chatBackgroundPicker('settings-chat-background',r.background_color)+
   label('메시지 간격',select('chat-density',chatDesignChoices.density,r.density))+
   label('말풍선 모서리',select('chat-radius',chatDesignChoices.bubble_radius,r.bubble_radius))+
-  actionFooter([btn('디자인 저장',"act(async()=>{await api('/api/appearance',{color:val('chat-color'),theme:val('chat-theme'),density:val('chat-density'),bubble_radius:val('chat-radius')});await refresh();render()})",'primary')],{divided:false}):
+  actionFooter([btn('디자인 저장',"act(async()=>{await api('/api/appearance',{color:val('chat-color'),background_color:chatBackgroundValue('settings-chat-background'),theme:selectedChatSkin('chat-theme'),density:val('chat-density'),bubble_radius:val('chat-radius')});await refresh();render()})",'primary')],{divided:false}):
   locked('design','상담창 테마 색상 설정');
  const brand=has('unbrand')?
   checkbox('unbrand','CS AI 브랜드 간소화 (AI 안내는 유지)',{checked:r.unbrand})+
@@ -3058,13 +4391,73 @@ function appearanceColor(color){
   <p class="appearance-color-error" id="chat-color-error" role="status" hidden></p>
  </div>`;
 }
-function appearanceSample(design,logo,brand,wave){
+function appearanceSample(design,logo,brand,wave,unbrand){
  return `<div class="appearance-sample"><h4>실시간 디자인 미리보기</h4>
-  <div class="phone appearance-sample-chat ${chatDesignClasses(design).join(' ')}" style="--chat-color:${design.color}">
+  <div class="phone appearance-sample-chat ${chatDesignClasses(design).join(' ')}" style="${chatDesignStyle(design)}">
    <div class="phone-head"><div class="avatar">${appearanceImage(logo,'<span>CS</span>')}</div><div class="phone-identity">${chatBrandName(brand,wave)}</div></div>
    <div class="messages">${bubble('assistant','안녕하세요. 무엇을 도와드릴까요?')}${bubble('user','상품을 문의하고 싶어요.')}</div>
+   ${unbrand===undefined?'':`<div class="phone-foot">${chatBrandingLabel(unbrand)}</div>`}
   </div>
  </div>`;
+}
+function openChatFeatureTrial(key){
+ if(!Object.hasOwn(chatFeatureTrialNames,key))return;
+ const state=previewData().chatAppearanceTrial??={alias:'',design:{...chatDesignDefaults},unbrand:false};
+ const details=btn('상세 안내',`CSAISetup.preview('${key}')`);
+ const note=helperText('예시 화면에만 적용됩니다. 실제 고객 채팅에 적용하려면 해당 기능을 구독하세요.');
+ let controls;
+ if(key==='custom_url'){
+  controls=`<form class="ui-stack" id="chat-url-trial">
+   ${label('지정 주소',`<input id="trial-alias" value="${e(state.alias)}" required maxlength="48" placeholder="my-shop" autocomplete="off">`,{hint:'영문 소문자, 숫자, 하이픈으로 3~48자. 첫 글자는 영문 또는 숫자입니다.'})}
+   ${label('예시 주소',`<input id="trial-link" readonly value="${e(location.origin+'/c/'+(state.alias||'my-shop'))}">`)}
+   ${helperText('예시 주소는 고객에게 공개되지 않으며 예약되지 않습니다.')}
+   ${actionFooter(['<button type="submit" class="ui-button primary">예시 주소 적용</button>',copyButton('예시 주소 복사','trial-link'),details],{divided:false})}
+  </form>`;
+ }else if(key==='design'){
+  const design=state.design;
+  controls=stack(
+   chatSkinPicker('trial-theme',design.theme)+
+   label('테마 색상',`<input type="color" id="trial-color" value="${design.color}">`)+
+   chatBackgroundPicker('trial-background',design.background_color)+
+   label('메시지 간격',select('trial-density',chatDesignChoices.density,design.density))+
+   label('말풍선 모서리',select('trial-radius',chatDesignChoices.bubble_radius,design.bubble_radius))+
+   '<div data-chat-trial-sample></div>'+actionFooter([details],{divided:false})
+  );
+ }else{
+  controls=stack(checkbox('trial-unbrand','브랜드 표시 간소화',{checked:state.unbrand})+
+   helperText('간소화해도 AI 상담 안내는 표시됩니다.')+
+   '<div data-chat-trial-sample></div>'+actionFooter([details],{divided:false}));
+ }
+ const footerActions=has(key)?'':btn('구독 구성에 추가',
+  `modalDismissals.get(this.closest('.modal'))?.();CSAISetup.add('${key}')`,'primary');
+ const overlay=modal(chatFeatureTrialNames[key],stack(note+controls),{footerActions});
+ if(!overlay)return;
+ if(key==='custom_url'){
+  const field=overlay.querySelector('#trial-alias');
+  field.addEventListener('input',()=>field.setCustomValidity(''));
+  overlay.querySelector('#chat-url-trial').addEventListener('submit',event=>{
+   event.preventDefault();
+   const alias=field.value.trim().toLowerCase();
+   if(!/^[a-z0-9][a-z0-9-]{2,47}$/.test(alias)){
+    field.setCustomValidity('영문 소문자, 숫자, 하이픈으로 3~48자를 입력하세요.');
+    field.reportValidity();
+    return;
+   }
+   state.alias=field.value=alias;
+   overlay.querySelector('#trial-link').value=location.origin+'/c/'+alias;
+   toast('예시 주소를 적용했습니다.');
+  });
+  return;
+ }
+ const sample=overlay.querySelector('[data-chat-trial-sample]');
+ const update=()=>{
+  if(key==='design'){
+   state.design=chatDesign({theme:selectedChatSkin('trial-theme'),color:val('trial-color'),background_color:chatBackgroundValue('trial-background'),density:val('trial-density'),bubble_radius:val('trial-radius')});
+  }else state.unbrand=checked('trial-unbrand');
+  sample.innerHTML=appearanceSample(state.design,me.settings.logo,me.settings.brand,false,state.unbrand);
+ };
+ for(const field of overlay.querySelectorAll('input,select'))field.addEventListener('input',update);
+ update();
 }
 function appearanceImage(src,fallback){
  return src?`<img src="${e(src)}" alt="">`:fallback;
@@ -3095,7 +4488,7 @@ async function saveChatBrandWave(field){
 }
 function previewAppearance(r,brand){
  const design=chatDesign(r),canDesign=has('design');
- return `<details class="card app-card preview-appearance"><summary><strong>업체 이미지·채팅 디자인</strong><span>로고 및 채팅 테마</span>${uiIcon('chevron-down')}</summary>
+ return `<details class="card app-card preview-appearance" open><summary><strong>업체 이미지·채팅 디자인</strong><span>로고 및 채팅 테마</span>${uiIcon('chevron-down')}</summary>
   <div class="preview-appearance-body">
    <section class="appearance-section" aria-labelledby="appearance-logo-heading">
     <h3 id="appearance-logo-heading">업체 로고</h3>
@@ -3108,8 +4501,9 @@ function previewAppearance(r,brand){
    <section class="appearance-section" aria-labelledby="appearance-design-heading">
     <h3 id="appearance-design-heading">채팅 디자인</h3>
     <div class="ui-setting-list">
-     ${appearanceSelect('chat-theme','채팅 테마','채팅창의 기본 분위기','theme',design)}
+     ${chatSkinPicker('chat-theme',design.theme,'previewChatDesign()')}
      ${settingRow('chat-color','테마 색상','전송 버튼과 말풍선에 쓰는 강조 색상',appearanceColor(design.color))}
+     ${chatBackgroundPicker('chat-background',design.background_color,{live:true})}
      ${appearanceSelect('chat-density','메시지 간격','말풍선 사이의 여백','density',design)}
      ${appearanceSelect('chat-radius','말풍선 모서리','말풍선의 둥근 정도','bubble_radius',design)}
      ${chatBrandWaveSetting(r.brand_name_wave)}
@@ -3124,14 +4518,21 @@ function previewAppearance(r,brand){
 }
 function previewChatDesign(){
  const design=chatDesign({
-  theme:val('chat-theme'),color:val('chat-color-picker'),density:val('chat-density'),bubble_radius:val('chat-radius'),
+  theme:selectedChatSkin('chat-theme'),color:val('chat-color-picker'),background_color:chatBackgroundValue('chat-background'),density:val('chat-density'),bubble_radius:val('chat-radius'),
  });
  for(const phone of document.querySelectorAll('.preview-stage .phone, .appearance-sample-chat')){
   for(const name of [...phone.classList]){
-   if(/^(theme|density|radius)-/.test(name))phone.classList.remove(name);
+   if(/^(theme|density|radius)-/.test(name)||name==='has-chat-background')phone.classList.remove(name);
   }
   phone.classList.add(...chatDesignClasses(design));
   phone.style.setProperty('--chat-color',design.color);
+  if(design.background_color){
+   phone.style.setProperty('--chat-background',design.background_color);
+   phone.style.setProperty('--chat-background-ink',chatBackgroundInk(design.background_color));
+  }else{
+   phone.style.removeProperty('--chat-background');
+   phone.style.removeProperty('--chat-background-ink');
+  }
  }
 }
 function applyChatColor(value){
@@ -3159,9 +4560,14 @@ function validateChatColor(field){
  return valid;
 }
 function resetChatDesign(){
- $('#chat-theme').value=chatDesignDefaults.theme;
+ $('#chat-theme input[value='+chatDesignDefaults.theme+']').checked=true;
  $('#chat-density').value=chatDesignDefaults.density;
  $('#chat-radius').value=chatDesignDefaults.bubble_radius;
+ const background=$('#chat-background');
+ $('#chat-background-enabled').checked=false;
+ background.disabled=true;
+ background.value='#F7F9FC';
+ updateColorField(background);
  applyChatColor(chatDesignDefaults.color);
 }
 function showPreviewLogo(panel,src){
@@ -3239,7 +4645,7 @@ async function updatePreviewLogo(button,remove=false){
 async function saveChatDesign(button){
  const field=$('#chat-color');
  if(!validateChatColor(field)){field.focus();return;}
- const design=chatDesign({color:field.value,theme:val('chat-theme'),density:val('chat-density'),bubble_radius:val('chat-radius')});
+ const design=chatDesign({color:field.value,background_color:chatBackgroundValue('chat-background'),theme:selectedChatSkin('chat-theme'),density:val('chat-density'),bubble_radius:val('chat-radius')});
  button.disabled=true;
  button.setAttribute('aria-busy','true');
  try{
@@ -3262,7 +4668,7 @@ async function agents(){
  if(readOnly)intro+=previewNotice('extra_agent','추가 브랜드 상담원 설정 체험');
  let r=readOnly?{agents:[],quantity:0}:await api('/api/agents/list'),brands=r.agents.filter(x=>x.available),a=brandEditor==='new'?null:(brands.find(x=>x.id===brandEditor)||brands[0]);brandEditor=a?.id||'new';let s=a?.settings||{brand:'추가 브랜드 상담원',tone:'자연스럽고 정중하게',prompt:'등록된 정책으로만 상담하세요.',welcome:'안녕하세요. 무엇을 도와드릴까요?',fallback:'담당자 확인이 필요합니다.',emoji:false};
  let form=card('추가 브랜드 상담원 설정',label('브랜드 이름',input('agent-brand',s.brand))+label('업종 (쉼표 구분)',ta('agent-industries',(s.industries||[]).join(', ')))+label('업무 (쉼표 구분)',ta('agent-work',(s.desired_work||[]).join(', ')))+label('상담 방식',select('agent-consultation',[['ai','AI 우선'],['staff','담당자 직접 상담']],s.consultation_mode||'ai'))+label('상품·가격 안내',ta('agent-price',s.price||''))+label('위치 안내',ta('agent-location',s.location||''))+label('영업시간',ta('agent-hours',s.hours||''))+label('공지',ta('agent-notice',s.notice||''))+label('판매처 링크 (이름 | HTTPS 주소)',ta('agent-links',(s.links||[]).map(x=>x.name+' | '+x.url).join('\n')))+label('말투',input('agent-tone',s.tone))+label('첫 인사',input('agent-welcome',s.welcome))+label('모르는 질문 안내',ta('agent-fallback',s.fallback))+`<div class="agent-toggle-row"><label><input class="check" id="agent-emoji" type="checkbox" ${s.emoji?'checked':''}> 이모지 사용</label><label><input type="checkbox" class="ui-switch" id="agent-enabled" ${a?.enabled?'checked':''}> 추가 브랜드 상담원 공개</label></div>`  +btn('저장','saveAgent()','primary')+(a?btn('채팅창 프로필 설정',`openProfileEditor('${a.id}')`):'')+(a?btn(a.archived?'보관 복구':'브랜드 보관',`archiveBrand('${a.id}',${!a.archived})`):'')+(a?`<p>별도 상담 주소: <a href="/c/${e(a.slug)}" target="_blank" rel="noopener noreferrer">/c/${e(a.slug)}</a></p><p class="muted">채팅창 미리보기 및 상담 테스트에서 브랜드를 선택하세요. 상담 내역은 업체의 통합 상담함에 함께 쌓입니다.</p>${actionGroup({keepSize:true},btn('관리자 테스트',`previewAgent='${a.id}';chatSession=null;chatMessages=[];go('test')`),btn('추가 브랜드 상담원 채팅창 열기',`window.open('/c/${e(a.slug)}','_blank','noopener')`,'primary'))}`:'')+'<p class="muted">교육 지식과 기본 사업 정보는 브랜드별로 분리되며, 상담량과 교육 크레딧은 계정 공통입니다.</p>');
- let training=a?card('추가 브랜드 상담원 교육',`<p class="muted">AI 교육 화면에서 이 상담원을 선택해 별도 자료와 말투를 가르치세요. 교육 크레딧은 업체 공통 잔액에서 차감됩니다.</p>`+btn('이 상담원 교육하기',`educationAgent='${a.id}';trainingChat=[];estimate=null;resetEducationDraft();$('#education-workspace')?.remove();go('education')`,'primary')+`<pre class="scrolltext">${e(JSON.stringify(a.published,null,2))}</pre>`+(await api('/api/agents/versions')).map(v=>btn(new Date(v.created*1000).toLocaleString()+' 복원',`act(async()=>{await api('/api/agents/versions/${v.id}/restore',{});render()})`)).join('')):'';
+ let training=a?card('추가 브랜드 상담원 교육',`<p class="muted">AI 교육 화면에서 이 상담원을 선택해 별도 자료와 말투를 가르치세요. 교육 크레딧은 업체 공통 잔액에서 차감됩니다.</p>`+btn('이 상담원 교육하기',`educationAgent='${a.id}';trainingChat=[];resetEducationDraft();$('#education-workspace')?.remove();go('education')`,'primary')+`<pre class="scrolltext">${e(JSON.stringify(a.published,null,2))}</pre>`+(await api('/api/agents/versions')).map(v=>btn(new Date(v.created*1000).toLocaleString()+' 복원',`act(async()=>{await api('/api/agents/versions/${v.id}/restore',{});render()})`)).join('')):'';
  return intro+card('브랜드 목록',`<p>구매한 추가 브랜드 ${r.quantity}개 · 등록 ${brands.length}개</p>${brands.map(x=>btn(x.settings.brand+(x.archived?' · 보관':''),`brandEditor='${x.id}';render()`)).join('')}${brands.length<r.quantity?btn('새 브랜드 등록',"brandEditor='new';render()",'primary'):btn('브랜드 수량 추가',"go('pricing')")}`)+form+training;
 }
 
@@ -3272,7 +4678,344 @@ function showWorkDraft(w){$('#work-draft')?.remove();$('#messages').insertAdjace
 /* v0.5: direct examples are a real training job, never an immediate free knowledge write. */
 async function invites(){let rows=await api('/api/operator/invites');return pageTop('초청 및 체험 관리','발급 직후에만 원문 코드를 확인할 수 있습니다.')+card('초청 링크 발급',label('상담 체험',select('invite-chat',[['50','50회'],['100','100회'],['300','300회']],'50'))+label('교육 크레딧',input('invite-credit','100','number'))+label('체험 기간 (1~30일)',input('invite-days','14','number'))+btn('1회용 링크 발급','createInvite()','primary'))+card('발급 내역',rows.map(x=>`<div class="line"><b>${e(x.chat_limit)}회 · ${e(x.credit_limit)}C · ${e(x.days)}일</b><p class="muted">${x.revoked?'회수됨':x.used_by?'사용 완료':'수락 대기'} · 수락 기한 ${new Date(x.expires*1000).toLocaleString()}</p>${!x.revoked?btn('회수',`act(async()=>{await api('/api/operator/invites/${x.id}/revoke',{});render()})`):''}</div>`).join('')||emptyState('아직 발급한 초청 링크가 없습니다.'))}
 async function createInvite(){await act(async()=>{let x=await api('/api/operator/invites',{chat_limit:Number(val('invite-chat')),credit_limit:Number(val('invite-credit')),days:Number(val('invite-days'))});modal('초청 링크를 지금 복사하세요',`<div class="invite-reveal"><div class="invite-badges" aria-hidden="true"><span>업체</span><span>CS AI</span><span>체험</span></div><p>1회용 초청 링크가 발급됐습니다. 이 코드는 다시 표시되지 않습니다. 링크를 전달받은 업체가 Google 로그인 후 체험을 수락할 수 있습니다.</p>${label('초청 링크',input('invite-code',location.origin+x.accept_path))}${copyButton('초청 링크 복사','invite-code','primary')}<small>메일은 자동으로 발송되지 않습니다. 복사한 링크를 직접 전달하세요.</small></div>`);render()})}
-async function costs(){let x=await api('/api/operator/costs');return pageTop('사용량 및 원가','운영자 전용 · 모의 사용량은 실제 매출이나 원가에 포함하지 않습니다.')+card('모델 설정',`<p>교육: ${e(x.models.training)} · 상담: ${e(x.models.chat)}</p><p class="muted">공식 단가 기준의 추정치이며, 실제 청구서·세금·서버비와 다를 수 있습니다.</p>`)+card('모델 사용량',table(['유형','모델','모드','입력','출력','추정 USD'],x.rows.map(r=>[r.kind,r.model,r.mode,Number(r.input_tokens).toLocaleString(),Number(r.output_tokens).toLocaleString(),Number(r.estimated_cost_usd).toFixed(6)])))}
+const costSources={
+ chat:'기존 상담·답장',training:'기존 교육',chat_customer:'고객 상담',chat_test:'상담 테스트',
+ reply_draft:'답장 비서',marketplace_draft:'상품 Q&A 초안',training_direct:'직접 교육',
+ training_conversation:'상담 기록 교육',training_example:'모범 답변 교육',training_file:'파일 교육',training_website:'웹사이트 교육',training_material:'자료 교육',training_product:'상품 교육',
+ training_memory:'기억 이전 교육',special_evaluation_answer:'SPECIAL 평가 답변',
+ special_evaluation_judge:'SPECIAL 평가 채점',unattributed:'호출 경로 미분류'
+};
+const costModes={actual:'이전 실사용',simulation:'모의',local_rule:'로컬 규칙',
+ completed:'완료',incomplete:'응답 미완료',pending:'응답 미기록',http_error:'API 오류',
+ invalid_response:'응답 형식 오류',transport_error:'통신 오류'};
+const costNumber=value=>value==null?'—':Number(value).toLocaleString('ko-KR');
+const costUSD=value=>value==null?'—':Number(value).toLocaleString('en-US',{minimumFractionDigits:6,maximumFractionDigits:6});
+const costKRW=value=>value==null?'미확인':Number(value).toLocaleString('ko-KR',{maximumFractionDigits:2})+'원';
+function operatorProfit(value,cost){
+ if(value==null||cost==null)return null;
+ return (Math.round(value*100)-Math.round(cost*100))/100;
+}
+function operatorChannelName(channel){
+ return channel==='test'?'테스트 상담':channel==='public'?'웹 상담':(channelNames[channel]||channel);
+}
+function operatorProfitabilityTable(entries){
+ const groups=new Map();
+ for(const {type,value,cost} of entries){
+  if(!groups.has(type))groups.set(type,{total:0,matched:0,value:0,cost:0,maxCost:null});
+  const group=groups.get(type);
+  group.total++;
+  if(cost!=null)group.maxCost=Math.max(group.maxCost??0,cost);
+  if(value==null||cost==null)continue;
+  group.matched++;
+  group.value+=value;
+  group.cost+=cost;
+ }
+ const values=[...groups].map(([type,g])=>[type,g,g.matched?operatorProfit(g.value,g.cost):null])
+  .sort((a,b)=>(a[2]??Infinity)-(b[2]??Infinity));
+ return values.length?table(['유형','비교 가능 / 전체','사용 환산액','비교 대상 원가 합계','건당 최고 원가','예상 수익','판정'],values.map(([type,g,profit])=>
+  [type,g.matched+' / '+g.total,g.matched?costKRW(g.value):'—',g.matched?costKRW(g.cost):'—',g.maxCost==null?'—':costKRW(g.maxCost),
+   profit==null?'—':costKRW(profit),profit==null?'비교 보류':profit<0?'원가 초과':profit===0?'손익분기':'원가 이내']
+ ),{numeric:[1,2,3,4,5]}):emptyState('집계할 기록이 없습니다.');
+}
+function operatorUsageProfitability(report){
+ const rate=report.training_economics?.exchange_rate;
+ const education=(report.training_economics?.jobs||[]).map(j=>({
+  type:costSources[j.source]||'유형 미기록',value:j.credit_value_krw,cost:j.api_krw
+ }));
+ const consultations=(report.consultation_cost_sample||[]).map(r=>({
+  type:operatorChannelName(r.channel),value:r.reply_chars!=null?r.unit_krw:null,
+  cost:rate&&r.api_usd!=null&&!r.unknown_calls?r.api_usd*rate:null
+ }));
+ const other=new Map();
+ for(const r of report.sources||[]){
+  if(r.source.startsWith('training_')||r.source==='chat_customer'||r.source==='chat_test')continue;
+  const total=other.get(r.source)||{calls:0,usd:0,known:0,unknown:0};
+  total.calls+=r.calls;
+  total.usd+=r.estimated_cost_usd||0;
+  total.unknown+=r.unknown_calls||0;
+  total.known+=r.calls-(r.unknown_calls||0);
+  other.set(r.source,total);
+ }
+ return stack(
+  helperText('최근 교육·상담 각각 최대 50건을 유형별로 집계합니다. 건당 최고 원가로 비용이 큰 유형을 확인하세요. 예상 수익은 환산액과 원가가 모두 기록된 건의 수수료·세금 전 금액입니다.')+
+  card('교육 방식별 예상 수익',operatorProfitabilityTable(education))+
+  card('상담 채널별 예상 수익',operatorProfitabilityTable(consultations))+
+  card('기타 AI 기능별 누적 원가',other.size?
+   table(['기능','호출 수','확인된 원가','원가 미확인'],[...other].map(([key,r])=>[
+    costSources[key]||key,costNumber(r.calls),r.known?(rate?costKRW(r.usd*rate):'$'+costUSD(r.usd)):'—',costNumber(r.unknown)
+   ]),{numeric:[1,2,3]}):emptyState('기록된 기타 AI 호출이 없습니다.'))
+ ,{gap:'sections'});
+}
+function operatorAccountName(account){
+ const provider={google:'Google',naver:'네이버',kakao:'카카오',demo:'데모',local:'로컬'}[account.login_provider];
+ return account.owner_email||(provider?provider+' 계정 · 이메일 미등록':'계정 정보 미확인');
+}
+function operatorConversationTurns(turns,rate){
+ const date=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'});
+ const consultations=[...turns].sort((a,b)=>(b.api_usd??-1)-(a.api_usd??-1)).map(r=>{
+   const value=r.reply_chars!=null?r.unit_krw:null;
+   const cost=rate&&r.api_usd!=null&&!r.unknown_calls?r.api_usd*rate:null;
+   const difference=operatorProfit(value,cost);
+   const channel=operatorChannelName(r.channel);
+   const usage=r.reply_chars==null?'차감 확정 없음':'상담 1회';
+   const tokens=[r.input_tokens,r.cached_input_tokens,r.output_tokens].map(costNumber).join(' / ');
+   const rawCost=rate&&r.api_usd!=null?costKRW(r.api_usd*rate):r.api_usd!=null?'$'+costUSD(r.api_usd):'미확인';
+   return [date.format(r.created*1000),channel,usage,costNumber(r.question_chars),costNumber(r.reply_chars),
+    costNumber(r.calls),tokens,rawCost+(r.unknown_calls?' · 일부 미확인':''),
+    difference==null?'비교 보류':costKRW(difference)];
+  });
+ return consultations.length?
+  table(['시간 (KST)','채널','차감','문의 글자','답변 글자','호출','토큰 (입력 / 캐시 / 출력)','OpenAI 추정 원가','예상 수익'],consultations,{numeric:[3,4,5,6,7,8]}):
+  emptyState('건별 원가 기록이 없습니다.');
+}
+async function loadOperatorConversation(details){
+ const result=details.querySelector('[data-cost-conversation]');
+ if(!details.open||result.dataset.state)return;
+ result.dataset.state='loading';
+ result.textContent='답변별 원가를 불러오는 중입니다.';
+ try{
+  const data=await api('/api/operator/costs/'+enc(result.dataset.workspace)+'/conversations/'+enc(result.dataset.costConversation));
+  result.innerHTML=operatorConversationTurns(data.turns,Number(result.dataset.rate));
+  result.dataset.state='ready';
+ }catch(error){
+  result.textContent='원가 조회 실패 · 접었다 다시 열면 재시도합니다. '+error.message;
+  delete result.dataset.state;
+ }
+}
+function operatorConversationCosts(threads,slug,rate,date){
+ return card('채팅방별 누적 원가',stack(
+  helperText('기록된 원가가 높은 채팅방 최대 30개입니다. 펼치면 해당 채팅방에서 비용이 큰 요청부터 최대 30건을 확인할 수 있습니다.')+
+  (threads?.length?stack(threads.map(r=>{
+   const price=usd=>usd==null?'미확인':rate?costKRW(usd*rate):'$'+costUSD(usd);
+   const title=operatorChannelName(r.channel)+' · '+r.thread.slice(-8)+' · 누적 '+price(r.api_usd);
+   return accordion(title,stack(
+    helperText('마지막 기록 '+date.format(r.last_at*1000)+' · 요청 '+r.turns+'건 · 답변 차감 '+r.charged_turns+'회 · API 호출 '+r.calls+'회 · 최고 건별 '+price(r.peak_usd)+
+     (r.unknown_calls?' · 원가 미확인 호출 '+r.unknown_calls+'회':'')+(r.unmetered_turns?' · 연결된 호출 없는 요청 '+r.unmetered_turns+'건':''))+
+    `<div role="status" data-cost-conversation="${e(r.thread)}" data-workspace="${e(slug)}" data-rate="${e(rate||'')}"></div>`
+   ),{onToggle:'loadOperatorConversation(this)'});
+  }).join('')):emptyState('새로 기록되는 채팅부터 채팅방 단위로 묶입니다. 기존 기록은 아래에서 확인하세요.'))
+ ));
+}
+async function openOperatorCostAccount(){
+ const slug=val('operator-cost-account');
+ if(!slug)return;
+ await act(async()=>{
+  const data=await api('/api/operator/costs/'+enc(slug)+'/activity');
+  const rate=data.training_economics.exchange_rate;
+  const date=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'});
+  const calls=data.calls.map(r=>[date.format(r.created*1000),costSources[r.source]||r.source,r.model,
+   costModes[r.state]||r.state,costNumber(r.input_tokens),costNumber(r.output_tokens),
+   rate&&r.estimated_cost_usd!=null?costKRW(r.estimated_cost_usd*rate):'미확인',costUSD(r.estimated_cost_usd)]);
+  modal('작업공간 사용 상세',stack(
+   helperText('작업공간 코드 '+slug)+operatorConversationCosts(data.consultation_threads,slug,rate,date)+
+   accordion('최근 상담 요청별 원가',operatorConversationTurns(data.consultations||[],rate))+
+   operatorTrainingEconomics(data.training_economics,{costOrder:true})+
+   card('최근 API 호출',calls.length?
+    table(['시간 (KST)','용도','모델','상태','입력 토큰','출력 토큰','추정 원화','추정 USD'],calls,{numeric:[4,5,6,7]}):
+    emptyState('이 작업공간에 기록된 개별 호출이 없습니다.'))
+  ));
+ });
+}
+function operatorTrainingEconomics(report,{costOrder=false}={}){
+ if(!Array.isArray(report?.jobs)){
+  return card('최근 교육 작업별 차감과 원가',helperText('현재 서버 응답에서 최근 교육 상세를 제공하지 않습니다.'));
+ }
+ const krw=costKRW;
+ const date=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'});
+ const wallets={ordinary:'일반 교육',operator:'운영자 한도',trial:'초청 체험'};
+ const assessments={within:'기준 이내',above:'주의 · API 기준 초과',unknown:'판정 보류'};
+ const jobs=costOrder?[...report.jobs].sort((a,b)=>(b.api_usd??-1)-(a.api_usd??-1)):report.jobs;
+ const items=jobs.map((job,index)=>{
+  const type=costSources[job.source]||'교육 유형 미기록';
+  const size=job.material_chars==null?'자료 분량 미기록':
+   costNumber(job.material_chars)+'자 · 이미지 '+costNumber(job.material_images)+'장';
+  const margin=job.api_margin_estimate_krw==null?'비교 보류':krw(job.api_margin_estimate_krw);
+  const charge=job.state==='settled'?job.cost+' C':'정산 대기';
+  const assessment=job.unknown_calls?'판정 보류 · 원가 미확인 '+job.unknown_calls+'회':
+   job.calls?assessments[job.api_assessment]:'판정 보류 · 작업별 호출 미기록';
+  return accordion(date.format(job.created*1000)+' · '+type+' · '+charge+' · '+(job.api_krw==null?'원가 미확인':krw(job.api_krw))+' · '+assessment,table(['항목','내역'],[
+   ['일시',date.format(job.created*1000)],['작업공간',job.slug],['차감 계정',wallets[job.wallet]||job.wallet],
+   ['자료 분량',size],['교육 크레딧 차감',charge],
+   ['API 호출',costNumber(job.calls)],['모델 토큰 (입력 / 출력)',costNumber(job.input_tokens)+' / '+costNumber(job.output_tokens)],
+   ['차감 크레딧 환산 가치',krw(job.credit_value_krw)],['확인된 매출',krw(job.verified_revenue_krw)],
+   ['수수료·세금 전 예상 수익',margin],
+   ['추정 API 원가',job.api_krw==null?'미확인':krw(job.api_krw)+' ($'+costUSD(job.api_usd)+')']
+  ]),{open:index===0});
+ });
+ return card('최근 교육 작업별 차감과 원가',stack(
+  helperText((costOrder?'최근 최대 50건을 기록된 원가가 큰 순서로 표시합니다. ':'')+'교육 건별 차감 크레딧과 호출 원가를 함께 표시합니다. 시간은 한국 표준시입니다.')+
+  helperText('차감 가치는 '+report.reference_pack+' 단가 '+krw(report.credit_unit_krw)+'/C 기준입니다. 실매출은 결제 확인 자료가 필요합니다.')+
+  helperText((report.exchange_rate?'원가 환산 기준 $1 = '+krw(report.exchange_rate)+'입니다. ':'원가 환산 기준이 설정되지 않았습니다. ')+
+   '판정 기준은 API 원가가 차감 가치의 10% 이내입니다. 표시한 차액은 크레딧 가치에서 API 원가만 뺀 추정치입니다. 순마진 산정에는 실결제 매출, 수수료, 인프라 비용이 필요합니다.')+
+  (items.length?stack(items.slice(0,3).join('')+
+   (items.length>3?accordion('이전 교육 기록 '+(items.length-3)+'건',stack(items.slice(3).join(''))):'')):emptyState('기록된 교육 작업이 없습니다.'))
+ ));
+}
+function operatorCostTable(headers, records, format, numeric, emptyMessage){
+ if(!Array.isArray(records))return helperText('현재 서버 응답에서 이 집계를 제공하지 않습니다.');
+ const hasCost=r=>r.estimated_cost_usd>0||r.unknown_calls>0;
+ const visible=records.filter(hasCost);
+ const zeroCost=records.filter(r=>!hasCost(r));
+ const renderRows=items=>table(headers,items.map(format),{numeric});
+ return (visible.length?renderRows(visible):emptyState(emptyMessage))+
+  (zeroCost.length?accordion('0원·미사용 기록 '+costNumber(zeroCost.length)+'개 보기',renderRows(zeroCost)):'');
+}
+async function loadOperatorCostReconciliation(button){
+ const result=$('#operator-cost-reconciliation');
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ result.textContent='OpenAI 비용을 조회하는 중입니다.';
+ try{
+  const data=await api('/api/operator/costs/reconciliation');
+  const message={unconfigured:'OpenAI 조직 관리자 키와 CSAI 프로젝트 ID를 서버에 설정해 주세요.',
+   unauthorized:'OpenAI 조직 관리자 키의 인증 또는 비용 조회 권한을 확인해 주세요.',
+   unavailable:'OpenAI 비용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'}[data.status];
+  if(data.status==='ok'){
+   result.innerHTML=table(['날짜 (UTC)','OpenAI 비용 USD','CSAI 추정 USD','차이 USD','원가 미확인 호출'],
+    data.days.map(r=>[r.date,costUSD(r.provider_usd),costUSD(r.local_usd),costUSD(r.difference_usd),costNumber(r.unknown)]),
+    {numeric:[1,2,3,4]});
+  }else result.textContent=message||'비용 대조 상태를 확인할 수 없습니다.';
+ }catch(error){result.textContent='비용 조회 실패 · '+error.message;}
+ finally{button.disabled=false;button.removeAttribute('aria-busy');}
+}
+async function costs(){
+ $('#app').innerHTML=shell(pageTop('사용량 및 원가','')+card('사용량', '<p role="status" aria-busy="true">사용량을 불러오는 중입니다.</p>'));
+ const x=await api('/api/operator/costs'), enabled=x.safety_mode;
+ const safety=card('상담 안전 모드',stack(
+  '<p id="safety-mode-status" role="status">현재 상태 · '+(enabled?'켜짐':'꺼짐')+'</p>'+
+  helperText('켜면 전체 업체의 일반 고객 문의는 GPT-6 Luna를 사용합니다. 예약, 견적 등 복잡한 문의는 기본 상담 모델로 응대합니다. 서버는 같은 FAQ와 응대 규칙의 중복 전달을 줄입니다.')+
+  helperText('업체 말투와 상담 규칙은 그대로 전달하고 답변 횟수는 기존 방식으로 차감합니다. 끄면 기본 상담 모델과 기존 자료 전달 방식으로 돌아갑니다.')+
+  actionFooter([`<button type="button" class="ui-button secondary" data-enabled="${enabled}" onclick="saveConsultationSafetyMode(this)">${enabled?'안전 모드 끄기':'안전 모드 켜기'}</button>`])
+ ));
+ const summary=x.summary||{};
+ const exchange=x.training_economics?.exchange_rate;
+ const accountChoices=(x.accounts||[]).map(r=>[r.slug,[operatorAccountName(r),r.brand,r.slug].filter(Boolean).join(' · ')]);
+ const accountRow=r=>[[r.brand,r.slug].filter(Boolean).join(' · '),operatorAccountName(r),[r.plan,...(r.packages||[])].join(' · '),
+  costNumber(r.answers_used)+'회 · '+(r.answer_usage_value_krw==null?'—':costKRW(r.answer_usage_value_krw)),
+  costNumber(r.education_jobs),costNumber(r.education_credits)+' C · '+(r.education_usage_value_krw==null?'—':costKRW(r.education_usage_value_krw)),costNumber(r.sandbox_education_paid_krw),
+  costNumber(r.sandbox_paid_krw),
+  costNumber(r.calls),exchange&&r.estimated_cost_usd!=null?costKRW(r.estimated_cost_usd*exchange):'—',
+  costUSD(r.estimated_cost_usd),costNumber(r.unknown_calls),
+  r.api_margin_krw==null?'매출 미확인':costNumber(r.api_margin_krw)];
+ const sourceRow=r=>[r.slug||'미귀속',costSources[r.source]||r.source,
+  costNumber(r.calls),costUSD(r.estimated_cost_usd),costNumber(r.unknown_calls)];
+ const issueTime=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
+ const issues=x.recent_issues?.map(r=>[issueTime.format(r.created*1000),r.slug||'미귀속',
+  costSources[r.source]||r.source,r.model,costModes[r.state]||r.state,r.http_status??'—',
+  r.provider_ref||'—',costUSD(r.estimated_cost_usd)]);
+ const modelRow=r=>[costSources[r.kind]||r.kind,r.model,costModes[r.mode]||r.mode,
+  costNumber(r.calls),costNumber(r.input_tokens),costNumber(r.cached_input_tokens),
+  costNumber(r.output_tokens),costUSD(r.estimated_cost_usd),costNumber(r.unknown_calls)];
+ const testRows=x.recent_chat_tests?.map(r=>[issueTime.format(r.created*1000),r.slug||'미귀속',
+  r.model||'—',costModes[r.state]||r.state,costUSD(r.estimated_cost_usd)]);
+ const tests=card('최근 상담 테스트',stack(
+  helperText('최신순 · 운영 안전 모드는 실제 고객 상담 채널에 적용됩니다. 이 표는 테스트에 사용한 모델과 응답 상태를 보여줍니다.')+
+  (testRows?.length?table(['시간 (KST)','작업공간','모델','응답 상태','추정 USD'],testRows,{numeric:[4]}):
+   testRows?emptyState('기록된 상담 테스트가 없습니다.'):
+    helperText('현재 서버 응답에서 최근 상담 테스트 기록을 제공하지 않습니다.'))
+ ));
+ const hasVerifiedRevenue=Array.isArray(x.accounts)&&x.accounts.some(r=>r.verified_revenue_krw!=null);
+ const catalog=cfg?.catalog;
+ const educationUnit=x.training_economics?.credit_unit_krw??
+  Math.min(...(catalog?.education||[]).filter(p=>p.price>0&&p.quantity>0).map(p=>p.price/p.quantity));
+ const operatorReference=catalog?.plans?.find(p=>p.id==='lite');
+ const answerUnit=r=>{
+  if(r.plan==='운영자'&&r.answer_unit_krw==null&&operatorReference?.quantity>0)
+   return operatorReference.price/operatorReference.quantity;
+  if(r.answer_unit_krw!==undefined)return r.answer_unit_krw;
+  const plan=catalog?.plans?.find(p=>p.name===r.plan);
+  return plan?.quantity>0?plan.price/plan.quantity:null;
+ };
+ const answerValue=r=>{
+  const unit=answerUnit(r);
+  return r.answer_usage_value_krw??(unit==null?null:r.answers_used*unit);
+ };
+ const answerAmount=r=>{
+  const unit=answerUnit(r);
+  return unit==null?'미확인':costKRW(answerValue(r))+' ('+costKRW(unit)+'/회)';
+ };
+ const referenceProfit=r=>{
+  const value=answerValue(r);
+  if(value==null)return '상담 단가 미확인';
+  if(!r.answers_used||!exchange||r.estimated_cost_usd==null)return '비교할 원가 기록 없음';
+  return costKRW(operatorProfit(value,r.estimated_cost_usd*exchange));
+ };
+ const educationAmount=r=>costKRW(r.education_usage_value_krw??
+  (Number.isFinite(educationUnit)?r.education_credits*educationUnit:null));
+ const compactAccountRow=r=>[
+  [r.brand,r.slug,operatorAccountName(r)].filter(Boolean).join(' · '),
+  r.plan==='운영자'?'운영자 · '+(r.answer_reference_plan||operatorReference?.name||'LITE')+' 기준':r.plan,
+  costNumber(r.answers_used)+'회 · '+answerAmount(r),
+  r.consultation_comparison?costKRW(r.consultation_comparison.difference_krw):
+   referenceProfit(r),
+  costNumber(r.education_credits)+' C · '+educationAmount(r),
+  exchange&&r.estimated_cost_usd!=null?costKRW(r.estimated_cost_usd*exchange):
+   r.estimated_cost_usd!=null?'$'+costUSD(r.estimated_cost_usd):'미확인',
+  costKRW(r.sandbox_paid_krw)
+ ];
+ return pageTop('사용량 및 원가','작업공간별 판매가 환산 사용액과 OpenAI 추정 원가를 확인합니다.')+
+  stack(
+   card('작업공간별 사용량과 비용',stack(
+    (!hasVerifiedRevenue?helperText('실결제 매출 미확인 · 현재 결제는 테스트 전용입니다. 사용액은 판매가 환산액이며 테스트 결제는 별도 열에서 확인할 수 있습니다.'):'')+
+    helperText('예상 수익은 상담 사용액에서 OpenAI 원가를 뺀 금액입니다. 같은 기간의 상담 원가가 우선이며, 기간 원가가 없으면 교육 등 다른 용도도 포함할 수 있는 누적 원가를 사용한 참고값입니다.')+
+    actionGroup(btn('최신 기록 새로고침','render()'),btn('내 테스트 주문 내역',"go('orders')",'tertiary'))+
+    operatorCostTable(['작업공간 · 가입 계정','요금제','상담 횟수 / 사용액','예상 수익 (수수료·세금 전)','교육 C / 사용액','OpenAI 추정 원가','테스트 결제'],x.accounts,compactAccountRow,[2,3,4,5,6],'원가가 발생했거나 확인이 필요한 작업공간이 없습니다.')+
+    (x.account_activity_available&&accountChoices.length?stack(label('상세 내역을 볼 작업공간',select('operator-cost-account',accountChoices,accountChoices.find(([slug])=>slug===me.slug)?.[0]||accountChoices[0][0]))+
+     actionGroup(btn('교육·API 상세 보기','openOperatorCostAccount()'))):'')+
+    accordion('작업공간 전체 지표와 환산 기준',stack(
+    helperText('사용 환산액은 사용량 × 판매가 기준 단가입니다. 유료 상담은 현재 구독 요금 ÷ 제공 횟수, 교육은 누적 차감 C × 교육 기준 단가로 계산합니다. 결제액은 주문 기준입니다.')+
+    (x.training_economics?.credit_unit_krw!=null?helperText('교육 환산 '+costKRW(x.training_economics.credit_unit_krw)+'/C · '+x.training_economics.reference_pack+' 팩 기준. 운영자 상담은 LITE 단가로 환산하며 체험 상담은 판매 단가가 없습니다.'):'')+
+    (exchange?helperText('API 원화 환산 기준 $1 = '+costKRW(exchange)): '')+
+     operatorCostTable(['작업공간','가입 계정','요금제·패키지','상담·답장 횟수 / 사용액','교육 건','교육 C / 사용액','교육 테스트 결제 원','전체 테스트 결제 원','API 기록','OpenAI 원가 (원)','OpenAI 원가 (USD)','원가 미확인','실매출 기준 마진'],x.accounts,accountRow,[3,4,5,6,7,8,9,10,11,12],'원가가 발생했거나 확인이 필요한 작업공간이 없습니다.')
+    ))
+   ))+
+   accordion('AI 사용 유형별 수익성',operatorUsageProfitability(x))+
+   accordion('최근 교육·상담 테스트',stack(operatorTrainingEconomics(x.training_economics)+tests,{gap:'sections'}))+
+   accordion('OpenAI 청구 비용 대조',stack(
+    helperText('완료된 최근 7일을 UTC 기준으로 비교합니다. OpenAI는 지정 프로젝트 비용, CSAI는 이 서버의 기록입니다. 같은 프로젝트를 쓰는 다른 서비스나 환경, 별도 과금 항목도 차이에 포함될 수 있습니다.')+
+    actionGroup(btn('일별 비용 조회','loadOperatorCostReconciliation(this)'))+
+    '<div id="operator-cost-reconciliation" role="status"></div>'
+   ))+
+   accordion('API 진단 및 상담 안전 모드',stack(
+    safety+
+    card('전체 원가',stack(
+     '<p>집계된 API 원가 <strong>$'+costUSD(summary.estimated_cost_usd)+'</strong> · 원가 미확인 '+costNumber(summary.unknown_calls)+'회 · 작업공간 미귀속 '+costNumber(summary.unattributed_calls)+'회</p>'+
+     '<p>테스트 결제 <strong>'+costNumber(summary.sandbox_paid_krw)+'원</strong></p>'+
+     helperText('OpenAI 원가는 응답 토큰과 서버 설정 단가로 추정합니다. 문자·이메일 발송 비용은 별도입니다. 앱 외부 호출은 공급자 청구 내역에서 확인할 수 있습니다.')
+    ))+
+   card('작업공간별 API 호출 경로',stack(
+    helperText('직접 교육과 모범 답변도 분석을 실행하면 API를 사용합니다. 교육 여러 조각, 응답 실패, 취소는 답변·교육 차감 건수와 다르게 집계될 수 있습니다.')+
+    operatorCostTable(['작업공간','호출 경로','API 호출','추정 USD','원가 미확인'],x.sources,sourceRow,[2,3,4],'원가가 발생했거나 확인이 필요한 호출 경로가 없습니다.')
+   ))+
+   card('확인이 필요한 최근 호출',stack(
+    helperText('실패·미귀속·비용 미확인 호출 50개까지 표시합니다. 공급자 요청 ID가 있으면 청구 내역 확인에 사용할 수 있습니다.')+
+    (issues?.length?table(['시간 (KST)','작업공간','호출 경로','모델','응답 상태','HTTP','공급자 요청 ID','추정 USD'],issues,{numeric:[5,7]}):issues?emptyState('확인이 필요한 호출이 없습니다.'):
+     helperText('현재 서버 응답에서 최근 호출 상세를 제공하지 않습니다.'))
+   ))+
+   card('모델 설정',helperText('교육 '+(x.models?.training||'미확인')+' · 상담 '+(x.models?.chat||'미확인')))+
+   card('모델 사용량',stack(
+    helperText('이전 실사용 기록은 작업 단위입니다. 개별 API 호출은 호출 단위로 표시합니다.')+
+    operatorCostTable(['유형','모델','상태','기록 수','입력','캐시 입력','출력','추정 USD','원가 미확인'],x.rows,modelRow,[3,4,5,6,7,8],'원가가 발생했거나 확인이 필요한 모델 사용량이 없습니다.')
+   )),{gap:'sections'})),{gap:'sections'});
+}
+async function saveConsultationSafetyMode(button){
+ const status=$('#safety-mode-status');
+ const enabled=button.dataset.enabled==='true';
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ status.textContent='안전 모드 저장 중';
+ try{
+  const saved=await api('/api/operator/consultation-safety-mode',{enabled:!enabled},'PUT');
+  button.dataset.enabled=String(saved.enabled);
+  button.textContent=saved.enabled?'안전 모드 끄기':'안전 모드 켜기';
+  status.textContent='현재 상태 · '+(saved.enabled?'켜짐':'꺼짐');
+ }catch(error){
+  status.textContent='저장 결과를 확인할 수 없습니다. 화면을 새로고침해 상태를 확인하세요. '+error.message;
+ }finally{
+  button.disabled=false;
+  button.removeAttribute('aria-busy');
+ }
+}
 async function submitWorkDraft(k){await act(async()=>{let r=await api('/api/customer/requests',{token:chatSession,kind:k,title:val('draft-title'),details:val('draft-detail'),confirmed:true});$('#work-draft').innerHTML=`<p>${r.duplicate?'이미 접수된 요청입니다.':'요청이 접수되었습니다. 담당자 확인 후 안내드립니다.'}</p>`})}
 
 window.addEventListener('hashchange',()=>{if(!publicMode){if(location.hash!=='#test'){chatSession=null;chatMessages=[]}if(location.hash!=='#fields')fields=null;if(location.hash!=='#settings')settingsStackPage='root';render()}});init();
@@ -3280,7 +5023,63 @@ window.addEventListener('hashchange',()=>{if(!publicMode){if(location.hash!=='#t
 async function issueRecovery(id){if(!confirm('기존 복구 코드가 있다면 폐기됩니다. 새 코드를 발급할까요?'))return;await act(async()=>{let r=await api('/api/customer/bookings/'+id+'/recovery-code',{token:await getChatSession()});modal('예약 복구 코드',`<p>다른 기기에서 이 예약만 불러올 수 있는 일회용 코드입니다. 누구에게도 공유하지 마세요. 기존 상담 내용은 이전되지 않습니다.</p>${input('recovery-issued',r.code)}<p class="muted">만료: ${e(new Date(r.expires*1000).toLocaleString())}</p>${copyButton('코드 복사','recovery-issued')}`)})}
 function recoverModal(){modal('예약 불러오기',label('예약 복구 코드',input('recovery-code'))+'<p class="muted">동일 업체의 상담 링크에서 발급받은 코드를 입력하세요. 이 기기로 예약 관리 권한이 이전됩니다.</p>'+btn('예약 불러오기',"act(async()=>{await api('/api/customer/bookings/recover',{token:await getChatSession(),code:val('recovery-code').trim()});toast('예약 불러오기 완료');customerBookings()})",'primary'))}
 
-function showEducationQuote(q){modal('AI 교육 비용 확인',`<p>최대 ${q.maxCredits} C 예약 · 보유 ${q.credits} C</p><p>분석을 시작하면 실제 사용량만 차감됩니다. 초안을 직접 수정하거나 승인할 때에는 추가 차감이 없습니다.</p>${q.enough?btn('교육 시작',`act(async()=>{let r=await api('/api/training/${q.id}/run',{});$('.modal')?.remove();await refresh();toast('교육 결과 생성 · '+r.cost+' C');if(route==='education')render();else go('education')})`,'primary'):btn('크레딧 충전',"$('.modal')?.remove();go('credits')")}`)}
+async function requestEducationQuote(button,source){
+ if(educationBusy||button.disabled)return;
+ educationBusy=true;
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ const label=button.textContent;
+ button.textContent='비용 확인 중…';
+ try{
+  await act(async()=>{const quote=await api('/api/faq',await source());showEducationQuote(quote,button)});
+ }finally{
+  educationBusy=false;
+  button.disabled=false;
+  button.removeAttribute('aria-busy');
+  button.textContent=label;
+ }
+}
+
+function showEducationQuote(q,opener){
+ const action=q.enough?btn('교육 시작',`runQuotedEducation(this,'${e(q.id)}')`,'primary'):
+  btn('크레딧 충전',"$('.modal')?.remove();go('credits')",'primary');
+ modal('AI 교육 비용 확인',stack(
+  helperText(`최대 예상 ${q.maxCredits} C · 보유 ${q.credits} C`)+
+  helperText('교육을 시작하면 실제 사용량만 차감돼요. 초안 수정과 승인은 무료예요.')+
+  `<div data-education-quote>${actionGroup(action)}<div data-education-status role="status"></div></div>`
+ ),{headerClose:true,canClose:()=>!educationBusy,onClose:()=>opener?.focus({preventScroll:true})});
+}
+
+async function runQuotedEducation(button,id){
+ if(educationBusy||button.disabled)return;
+ const dialog=button.closest('.modal');
+ const status=button.closest('[data-education-quote]').querySelector('[data-education-status]');
+ educationBusy=true;
+ button.disabled=true;
+ button.setAttribute('aria-busy','true');
+ button.textContent='교육 중…';
+ status.innerHTML=educationProgressMotion();
+ const close=dialog.querySelector('[data-modal-dismiss]');
+ close.disabled=true;
+ try{
+  const result=await api('/api/training/'+id+'/run',{});
+  await finishEducationMotion(status);
+  dialog.remove();
+  await refresh();
+  toast('교육 결과 생성 · '+result.cost+' C');
+  educationFocus={job:result.id};
+  if(route==='education')await render();else go('education');
+ }catch(error){
+  status.textContent=error.message;
+  button.textContent='교육 시작';
+  toast(error.message);
+ }finally{
+  educationBusy=false;
+  close.disabled=false;
+  button.disabled=false;
+  button.removeAttribute('aria-busy');
+ }
+}
 
 function developerSetupStatus({scopes,keys}){
  const active=keys.filter(key=>!key.revoked);
@@ -3452,15 +5251,6 @@ async function statsPage(){
  const values=[2,4,3,5,2,1,3],max=Math.max(...values);
  return top+(has('stats')?await analyticsPanel():previewNotice('stats','상담 통계 체험'))+card('최근 7일 상담 통계',helperText('샘플 데이터 · 실제 고객 상담 기록이 아닙니다.')+table(['고객 상담','메시지','미학습','완료'],[[20,82,3,15]])+`<div style="display:flex;align-items:end;height:120px;gap:4px;margin:18px 0">${values.map((n,i)=>`<div title="샘플 ${i+1}일: ${n}건" style="flex:1;background:#3182f6;border-radius:3px 3px 0 0;height:${n/max*100}%"></div>`).join('')}</div>`+table(['채널','상담'],[['웹 채팅',16],['외부 채널',4]]));
 }
-async function customerChatPage(){
- const html=await preview();
- const brand=previewAgent?(await api('/api/agents/list')).agents.find(a=>a.id===previewAgent&&a.available):null;
- const appearance=brand?null:await api('/api/appearance');
- const canOpen=me.public_access&&(brand?brand.enabled:me.enabled);
- const link='/c/'+enc(brand?.slug||(has('custom_url')&&appearance?.alias)||me.slug);
- const localTest=!brand&&cfg.demo&&!cfg.shared_test&&me.sample_tools&&me.sandbox_allowed;
- return pageTop('고객 채팅 페이지','고객에게 제공하는 페이지형 상담창을 확인하세요.')+card('고객 상담 페이지 열기',canOpen?`<a class="ui-button primary" href="${e(link)}" target="_blank" rel="noopener noreferrer">공개 채팅 페이지 열기</a>`:helperText('공개 채팅이 활성화되면 실제 고객 페이지를 열 수 있습니다.')+(localTest?btn('현재 계정으로 공개 링크 테스트','enableLocalPublicLinkTest()','primary'):''))+html;
-}
 function reportSummaryCard(x){
  const v=x.summary||{},n=k=>Math.max(0,Number(v[k])||0),total=n('threads'),done=n('resolved'),unknown=n('unknown'),rate=total?Math.round(done/total*100):0,max=Math.max(1,total,done,unknown);
  const bars=[['전체 상담',total],['완료',done],['미학습',unknown]].map(([name,value])=>`<div class="report-bar-row"><span>${name}</span><div class="report-bar-track"><span style="width:${value/max*100}%"></span></div><b>${value}건</b></div>`).join('');
@@ -3554,8 +5344,18 @@ async function selectMessageRecharge(i){
 }
 async function saveMessageNotify(){await act(async()=>{await api('/api/message-notifications',{phone:val('sms-phone'),kind:val('sms-kind'),enabled:checked('sms-enabled'),consent:checked('sms-consent')});toast('설정 저장 완료');render()})}
 async function disableMessageNotify(){await act(async()=>{await api('/api/message-notifications',undefined,'DELETE');render()})}
+function messageVerificationRecords(rows){
+ return helperText('실제 번호 소유권과 수신 동의를 별도로 확인한 뒤 승인하세요.')+
+  (rows.map(x=>`<div class="line">
+   <b>${e(x.phone)}</b><p>${e(x.kind)} · ${x.verified?'확인 완료':'확인 필요'}</p>
+   ${x.verified?'':actionGroup(btn('소유권 확인 승인',`verifyMessagePhone('${x.ws}','${x.phone}')`))}
+  </div>`).join('')||emptyState('등록된 업무 알림 번호가 없습니다.'));
+}
 const messageInvites=invites;
-invites=async function(){let html=await messageInvites(),xs=await api('/api/operator/message-notifications');return html+card('업무 알림 번호 확인',`<p class="muted">실제 번호 소유권과 수신 동의를 별도로 확인한 뒤 승인하세요. 승인 자체는 메시지를 보내지 않습니다.</p>`+xs.map(x=>`<div class="line"><b>${e(x.phone)}</b><p>${e(x.kind)} · ${x.verified?'확인 완료':'확인 필요'}</p>${x.verified?'':btn('소유권 확인 승인',`verifyMessagePhone('${x.ws}','${x.phone}')`)}</div>`).join(''))};
+invites=async function(){
+ const [html,rows]=await Promise.all([messageInvites(),api(messageVerificationQueuePath)]);
+ return html+card('업무 알림 번호 확인',messageVerificationRecords(rows));
+};
 async function verifyMessagePhone(ws,phone){if(!confirm('번호 소유권 및 수신 동의를 실제로 확인했습니까?'))return;await act(async()=>{await api('/api/operator/message-notifications/'+ws+'/verify',{phone,confirmed:true});render()})}
 
 const customDeveloper=developer;
@@ -3702,22 +5502,48 @@ async function submitRatings(){
 async function qualityHome(){
  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(a=>a.available):[];
  if(qualityAgent&&!brands.some(a=>a.id===qualityAgent))qualityAgent='';
- const r=await api('/api/quality/overview?agent='+enc(qualityAgent)),notes=await api('/api/quality/private-notes?agent='+enc(qualityAgent)),queue=await api('/api/workflow/queue?agent='+enc(qualityAgent));
+ const agent=enc(qualityAgent);
+ const [r,notes,queue,tests]=await Promise.all([
+  api('/api/quality/overview?agent='+agent),
+  api('/api/quality/private-notes?agent='+agent),
+  api('/api/workflow/queue?agent='+agent),
+  api('/api/inbox?kind=test&agent='+agent).catch(()=>null),
+ ]);
  const selected=brands.find(a=>a.id===qualityAgent),profile=selected?.settings||me.settings;
  const ready=!!profile.industries?.length&&!!profile.desired_work?.length;
+ const trained=r.knowledge.faq+r.knowledge.rules>0;
+ const tested=!!tests?.some(test=>!test.sample&&test.last?.trim());
+ const published=me.public_access&&!!(selected?selected.enabled:me.enabled);
  const steps=[
-  ['업종 및 업무 설정',ready,qualityAgent?'agents':'settings'],
-  ['AI 교육',r.knowledge.faq+r.knowledge.rules>0,'education'],
-  ['상담 테스트',false,'test'],
-  ['구독 및 공개 설정',me.public_access&&!!(selected?selected.enabled:me.enabled),'pricing'],
+  {title:'업종 및 업무 설정',done:ready,status:ready?'완료':'설정 필요',
+   hint:ready?'업종과 AI에 맡길 업무를 저장했습니다.':'업종과 AI에 맡길 업무를 각각 하나 이상 선택하고 저장하세요.',
+   dest:qualityAgent?'agents':'settings',action:'업종·업무 설정'},
+  {title:'AI 교육',done:trained,status:trained?'완료':'교육 필요',
+   hint:trained?'승인한 답변이나 교육 규칙이 상담에 반영됐습니다.':'가격, 운영시간, 자주 받는 질문 중 하나를 교육하고 결과를 승인하세요.',
+   dest:'education',action:'AI 교육 열기'},
+  {title:'상담 테스트',done:tested,status:tested?'완료':tests?'테스트 필요':'확인 불가',
+   hint:tested?'관리자 테스트 문의 기록이 있습니다.':'고객처럼 질문을 한 번 보내고 AI 답변이 원하는 내용인지 확인하세요.',
+   dest:'test',action:'상담 테스트 열기'},
+  {title:'구독 및 공개 설정',done:published,status:published?'공개 중':me.public_access?'비공개':'이용 권한 필요',
+   hint:published?'고객이 접속할 수 있는 공개 상담 링크가 있습니다.':me.public_access?'채팅창 미리보기에서 공개로 전환하면 고객 링크를 열 수 있습니다.':'이용 권한을 확보한 뒤 채팅을 공개하면 고객에게 링크를 공유할 수 있습니다.',
+   dest:me.public_access?'preview':'pricing',action:me.public_access?'공개 설정 열기':'요금제 보기'},
  ];
- const complete=steps.filter(([,done])=>done).length;
- const checklist=`<div class="quality-progress">
+ const complete=steps.filter(step=>step.done).length;
+ const startGuide=section('quality-start-guide','처음이라면 이 순서로 시작하세요',`<ol>
+  <li><strong>업체 정보</strong> — 업체명, 영업시간, 매장 주소, 문의 채널부터 입력하세요.</li>
+  <li><strong>상담 기준</strong> — 배송지 변경, 교환·환불, 예약이 언제 가능한지, 어디로 요청해야 하는지 교육하세요.</li>
+  <li><strong>말투</strong> — 원하는 말투나 평소 고객에게 보낸 답변 예시를 입력하세요.</li>
+  <li><strong>상담 테스트</strong> — 대표 질문을 하나 보내고, 답변에 빠진 정보만 추가하세요.</li>
+ </ol>`);
+ const checklist=startGuide+`<div class="quality-progress">
    <span>${complete} / ${steps.length} 완료</span>
    <progress aria-label="시작 체크리스트 진행률" value="${complete}" max="${steps.length}"></progress>
   </div>
-  <ul class="quality-checklist">${steps.map(([name,done,dest])=>`<li><div><strong>${e(name)}</strong>${statusBadge(done?'확인 완료':'확인 필요',done?'success':'neutral')}</div>${btn('이동',"qualityGo('"+dest+"')",'secondary ui-sm')}</li>`).join('')}</ul>`+
-  actionFooter([flowActions(btn(me.settings.onboarding_done?'시작 체크리스트 확인됨':'시작 안내 확인 완료',"act(async()=>{await api('/api/settings',{onboarding_done:true},'PATCH');await refresh();render()})",'primary'))]);
+  <ul class="quality-checklist">${steps.map(({title,done,status,hint,dest,action})=>`<li>
+   <div class="quality-step-copy"><div class="quality-step-title"><strong>${e(title)}</strong>${statusBadge(status,done?'success':'neutral')}</div>
+   ${helperText(hint)}</div>${btn(action,`qualityGo('${dest}')`,'secondary ui-sm')}</li>`).join('')}</ul>`+
+  actionFooter([flowActions(btn(me.settings.onboarding_done?'시작 체크리스트 확인됨':'시작 안내 확인 완료',"act(async()=>{await api('/api/settings',{onboarding_done:true},'PATCH');await refresh();render()})",'primary'))],
+   {note:'각 단계는 실제 설정과 상담 기록을 기준으로 표시됩니다.'});
  const ratings=[['상담 만족도',r.ratings],['업체·상품 만족도',r.business_ratings]];
  const overview=`<dl class="dashboard-metrics quality-metrics">
   ${metric('실제 상담',r.threads)}${metric('완료',r.resolved)}${metric('담당자 전환',r.manual)}${metric('미학습',r.unknown_count+(r.unknown_count_capped?'+':''))}
@@ -3726,7 +5552,7 @@ async function qualityHome(){
  const handoffActions=actionArea(btn('업무 권한·자동 전환 설정','workflowModal()','primary'),btn('승인된 교육 백업','downloadKnowledge()'),
   btn('교육 백업 가져오기','importKnowledgeModal()'),btn('구매한 기능 설정 적용',`offerReadyDrafts('${qualityAgent}',true)`)).replace('class="ui-actions ui-inline"','class="ui-actions ui-inline quality-handoff-actions"');
  return pageTop('시작 및 교육 개선','실제 기록을 바탕으로 필요한 작업만 확인합니다.')+brandSelect('quality-agent',brands,qualityAgent,'qualityAgent=this.value;render()')+
- `<div class="quality-overview">${card('시작 체크리스트',checklist)}${card('최근 30일 상담 개선',overview)}</div>`+
+ `<div class="quality-overview">${card('시작 체크리스트',checklist)}${card('최근 30일 상담 개선',overview)}</div>`+educationReadinessCard()+
  card('업무 인수인계 및 처리할 상담','<p class="muted">30분 이상 고객 답변 대기 및 오류 신고를 확인합니다. 외부 알림은 연결 검증이 필요합니다.</p>'+
   queue.waiting.map(t=>`<div class="line">${t.urgent_keyword?'긴급 키워드 · ':''}${t.minutes}분 대기 ${btn('상담 열기',`openQualityThread('${t.id}')`)}</div>`).join('')+
   queue.issues.map(t=>`<div class="line"><p>${e(t.note||'AI 답변 오류 신고')}</p>${actionGroup(btn('상담 확인',`openQualityThread('${t.thread}')`),btn('정정 답변 교육',`prepareIssueEducation('${t.id}')`),btn('검토 완료',`resolveAnswerIssue('${t.id}')`))}</div>`).join('')+
@@ -3735,11 +5561,39 @@ async function qualityHome(){
  card('직접 상담 일괄 교육','<p class="muted">같은 브랜드의 상담 최대 20개를 선택하고 검토하세요. AI 분석 전에는 크레딧 견적을 확인합니다.</p>'+r.staff_threads.map(t=>'<label class="line"><input class="check quality-staff" type="checkbox" value="'+e(t.id)+'"> '+e(new Date(t.created*1000).toLocaleString())+' · '+e(t.id.slice(0,8))+'</label>').join('')+btn('선택 기록 검토','qualityBatch()','primary'))+
  card('사업주 전용 비공개 메모','<p class="muted">이 메모는 AI 교육이나 고객 답변에 전달하지 않습니다. 비밀번호·API 키는 저장하지 마세요.</p>'+ta('private-note')+btn('메모 저장',"act(async()=>{await api('/api/quality/private-notes',{agent:qualityAgent,body:val('private-note')});render()})",'primary')+notes.map(n=>'<div class="line"><p>'+e(n.body)+'</p>'+btn('삭제',"deleteVisibleRow('/api/quality/private-notes/"+n.id+"',this)")+'</div>').join(''));
 }
-function qualityGo(dest){if(educationBusy||sending)return;if(dest==='education'){if(educationAgent!==qualityAgent){resetEducationDraft();trainingChat=[];estimate=null;}educationAgent=qualityAgent;}if(dest==='test'){previewAgent=qualityAgent;chatSession=null;chatMessages=[];}if(dest==='agents')brandEditor=qualityAgent;go(dest)}
-async function qualitySelectQuestion(i){await act(async()=>{const r=await api('/api/quality/overview?agent='+enc(qualityAgent)),q=r.suggestions[i];if(!q||educationBusy)return;resetEducationDraft();educationAgent=qualityAgent;trainingChat=[];estimate=null;educationDraft={values:{'faq-q':q.question},dates:[],files:[],upload:[],memory:[],open:[true,true]};go('education')})}
+const educationReadinessTopics=[
+ ['basics','가격·운영시간·위치','가격과 포함 항목, 영업시간, 휴무일, 방문 방법'],
+ ['booking','예약·변경·취소','예약 가능 시간, 신청·변경 방법, 마감 시점과 예외'],
+ ['exchange','교환·불량','교환 기한, 개봉 여부, 불량일 때의 예외와 확인 기준'],
+ ['refund','반품·환불','가능 조건, 접수 기한, 비용 부담, 처리 기간'],
+ ['handoff','담당자 확인·접수','예를 들어 불량일 때 담당자가 확인한다는 기준이 있다면, 고객이 바로 접수할 수 있도록 무엇을 준비해서 어디로 보내면 되는지 알려주세요. 그럼 AI 같은 답답함 없이 사람처럼 원활하게 상담을 진행할 수 있어요.'],
+ ['tone','말투·답변 예시','원하는 말투와 답변 길이, 평소 고객에게 보내는 답변 예시'],
+];
+function educationReadinessKey(topic){
+ return 'csai-education-readiness:'+me.slug+':'+qualityAgent+':'+topic;
+}
+function saveEducationReadiness(topic,complete){
+ try{localStorage.setItem(educationReadinessKey(topic),complete?'1':'0');}
+ catch{toast('이 브라우저에 확인 상태를 저장할 수 없습니다.');}
+}
+function educationReadinessCard(){
+ const items=educationReadinessTopics.map(([id,title,hint])=>{
+  let complete=false;
+  try{complete=localStorage.getItem(educationReadinessKey(id))==='1';}catch{}
+  const item=checkbox('education-readiness-'+id,title,{checked:complete,hint,onchange:`saveEducationReadiness('${id}',this.checked)`});
+  return id==='tone'?stack(item+actionGroup(btn(educationToneGuideTitle,'openEducationToneGuide(true)','tertiary'))):item;
+ });
+ return card('상담 기본 정보 체크',stack([
+  helperText('업종에 해당하는 항목만 골라 실제 조건·예외·다음 행동을 구체적으로 교육하세요. 평소 고객에게 답하는 말투로 써도 됩니다.'),
+  ...items,
+  actionFooter([btn('상담 기준 교육하기',"qualityGo('education')",'secondary')],{note:'체크는 이 브라우저에 저장됩니다. 상담에 반영하려면 AI 교육에서 결과를 승인하세요.'})
+ ].join('')));
+}
+function qualityGo(dest){if(educationBusy||sending)return;if(dest==='education'){if(educationAgent!==qualityAgent){resetEducationDraft();trainingChat=[];}educationAgent=qualityAgent;}if(dest==='test'||dest==='preview'){previewAgent=qualityAgent;chatSession=null;chatMessages=[];}if(dest==='settings')settingsStackPage='business';if(dest==='agents')brandEditor=qualityAgent;go(dest)}
+async function qualitySelectQuestion(i){await act(async()=>{const r=await api('/api/quality/overview?agent='+enc(qualityAgent)),q=r.suggestions[i];if(!q||educationBusy)return;resetEducationDraft();educationAgent=qualityAgent;trainingChat=[];educationMethod='faq';educationDraft={values:{'faq-q':q.question},dates:[],files:[],upload:[],memory:[],open:[true,true]};go('education')})}
 async function qualityBatch(){await act(async()=>{const threads=[...document.querySelectorAll('.quality-staff:checked')].map(x=>x.value);if(!threads.length){toast('상담을 선택하세요.');return;}if(!confirm('선택한 상담을 교육 자료로 검토할 권한이 있나요?'))return;const r=await api('/api/quality/staff-source',{agent:qualityAgent,threads,consent:true});staffSourceAgent=r.agent;modal('직접 상담 기록으로 교육',label('교육 자료 검토',ta('staff-education-source',r.text))+'<label><input type="checkbox" id="staff-education-consent"> 개인정보·기밀을 확인했습니다.</label>'+btn('교육 화면으로 가져오기','loadStaffTraining()','primary'))})}
 async function qualityCompare(id,agent){await act(async()=>{const d=await api('/api/quality/version/'+id+'/compare?agent='+enc(agent));modal('교육 버전 비교',table(['추가 FAQ','동일 FAQ','충돌 FAQ','기존 규칙','복원 규칙'],[[d.added_questions.length,d.duplicates.length,d.conflicts.length,d.old_rule_count,d.new_rule_count]])+d.conflicts.map(x=>'<div class="line"><b>'+e(x.question)+'</b><p>현재: '+e(x.previous)+'</p><p>복원: '+e(x.proposed)+'</p></div>').join(''))})}
-async function featureDraft(k){await act(async()=>{const r=await api('/api/quality/feature-draft/'+enc(k));modal('기능 설정 체험','<p>실제 기능 활성화 없이 설정 초안을 저장합니다. 개인정보와 비밀키는 입력하지 마세요.</p>'+r.fields.map((f,i)=>label(f,ta('feature-draft-'+i,r.config[f]||''))).join('')+btn('초안 저장',"saveFeatureDraft('"+k+"')",'primary'))})}
+async function featureDraft(k){await act(async()=>{const r=await api('/api/quality/feature-draft/'+enc(k));modal('기능 설정 체험','<p>실제 기능 활성화 없이 설정 초안을 저장합니다. 개인정보와 비밀키는 입력하지 마세요.</p>'+r.fields.map((f,i)=>label(f,ta('feature-draft-'+i,r.config[f]||''))).join('')+actionFooter([btn('초안 저장',`saveFeatureDraft('${k}')`,'primary'),btn('상세 안내',`CSAISetup.preview('${k}')`)]))})}
 async function saveFeatureDraft(k){await act(async()=>{const r=await api('/api/quality/feature-draft/'+enc(k));await api('/api/quality/feature-draft/'+enc(k),{config:Object.fromEntries(r.fields.map((f,i)=>[f,val('feature-draft-'+i)]))});$('.modal')?.remove();toast('설정 초안 저장 완료')})}
 
 async function prepareMemorySelection(files,ids,output){
@@ -3801,10 +5655,10 @@ async function runMemoryBatch(id){if(educationBusy)return;educationBusy=true;try
 async function brandDesign(id){await act(async()=>{
  const a=await api('/api/appearance?agent='+enc(id));
  modal('브랜드 디자인',fileUpload('brand-logo-file',{accept:'image/png,image/jpeg,image/webp',thumbnail:appearanceImage(a.logo,uiIcon('image')),buttonText:'이미지 선택',description:'브랜드 로고 · 400KB 이하'})+actionGroup({keepSize:true},btn('로고 저장',"saveBrandLogo('"+id+"')"),btn('로고 제거',"act(async()=>{await api('/api/appearance',{agent:'"+id+"',logo:''});$('.modal').remove();render()})"))+
- (has('design')?label('테마',select('brand-theme',[['dark','기본'],['toss','토스형'],['messenger','메신저형'],['premium','프리미엄형']],a.theme))+colorField('brand-color','테마 색상',a.color)+label('간격',select('brand-density',[['normal','기본'],['compact','촘촘하게'],['roomy','여유롭게']],a.density))+label('모서리',select('brand-radius',[['rounded','둥글게'],['square','각지게']],a.bubble_radius))+btn('디자인 저장',"saveBrandDesign('"+id+"')",'primary'):'<p>고급 디자인은 계정의 디자인 추가 기능을 구매하면 모든 브랜드에서 사용할 수 있습니다.</p>'));
+ (has('design')?label('테마',select('brand-theme',chatDesignChoices.theme,a.theme))+colorField('brand-color','테마 색상',a.color)+chatBackgroundPicker('brand-background',a.background_color)+label('간격',select('brand-density',[['normal','기본'],['compact','촘촘하게'],['roomy','여유롭게']],a.density))+label('모서리',select('brand-radius',[['rounded','둥글게'],['square','각지게']],a.bubble_radius))+btn('디자인 저장',"saveBrandDesign('"+id+"')",'primary'):'<p>고급 디자인은 계정의 디자인 추가 기능을 구매하면 모든 브랜드에서 사용할 수 있습니다.</p>'));
 })}
 async function saveBrandLogo(id){await act(async()=>{const f=$('#brand-logo-file').files[0];if(!f||f.size>400000){toast('400KB 이하 이미지 파일을 선택하세요.');return;}const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)});await api('/api/appearance',{agent:id,logo:data});$('.modal').remove();render()})}
-async function saveBrandDesign(id){await act(async()=>{await api('/api/appearance',{agent:id,theme:val('brand-theme'),color:val('brand-color'),density:val('brand-density'),bubble_radius:val('brand-radius')});$('.modal').remove();render()})}
+async function saveBrandDesign(id){await act(async()=>{await api('/api/appearance',{agent:id,theme:val('brand-theme'),color:val('brand-color'),background_color:chatBackgroundValue('brand-background'),density:val('brand-density'),bubble_radius:val('brand-radius')});$('.modal').remove();render()})}
 
 function showHandoffStatus(message){const area=$('#messages');if(!area)return;area.querySelector('.handoff-status')?.remove();const note=document.createElement('p');note.className='handoff-status muted';note.setAttribute('role','status');note.textContent=message;area.append(note);area.scrollTop=area.scrollHeight;}
 async function requestStaffHandoff(){if(sending)return;if(!confirm('AI 자동 상담을 중지하고 담당자에게 연결을 요청할까요?'))return;await act(async()=>{const token=await getChatSession();const result=await api('/api/customer/handoff',{token});showHandoffStatus(result.notice||'담당자 연결을 요청했습니다. 답변은 이 창에서 확인할 수 있습니다.')});}
@@ -3827,7 +5681,7 @@ async function archiveBrand(id,archived){if(!confirm(archived?'공개 상담을 
 async function rememberChatDevice(){if(sending)return;if(!confirm('공용 기기가 아니라면 현재 상담을 이 브라우저에서 최대 24시간 이어갈 수 있습니다. 새 상담을 시작하면 기억을 지웁니다. 기억할까요?'))return;await act(async()=>{const token=await getChatSession();await api('/api/customer/resume',{slug,token,action:'remember'});toast('이 기기에서 최대 24시간 상담을 이어갈 수 있습니다.')})}
 async function newPublicChat(){if(sending)return;if(!confirm('이 기기의 상담 기억을 지우고 새 상담을 시작할까요? 업체의 기존 상담 기록은 삭제되지 않습니다.'))return;await act(async()=>{await api('/api/customer/resume',{slug,action:'forget'});sessionStorage.removeItem('csai-session-'+slug);chatSession=null;chatMessages=[];$('.modal')?.remove();$('#app').innerHTML='<div class="'+publicChatClass()+'">'+phone(pub)+'</div>';toast('새 상담을 시작하세요.')})}
 async function prepareIssueEducation(id){await act(async()=>{if(educationBusy)return;const r=await api('/api/workflow/answer-issue/'+id+'/education');modal('정정 답변으로 교육','<p>기존 답변: '+e(r.previous)+'</p><p>신고 내용: '+e(r.note||'없음')+'</p>'+label('고객 질문',ta('issue-question',r.question))+label('정정 답변',ta('issue-answer'))+'<label><input type="checkbox" id="issue-consent"> 개인정보 및 교육 자료 사용 권한을 확인했습니다.</label>'+btn('교육 화면으로 가져오기',"loadIssueEducation("+JSON.stringify(r.agent).replaceAll('"','&quot;')+")",'primary'))})}
-function loadIssueEducation(agent){if(educationBusy)return;if(!checked('issue-consent')||!val('issue-question').trim()||!val('issue-answer').trim()){toast('질문·정정 답변과 자료 이용 동의를 확인하세요.');return;}const q=val('issue-question'),a=val('issue-answer');resetEducationDraft();educationAgent=agent;trainingChat=[];estimate=null;educationDraft={values:{'faq-q':q,'faq-a':a},dates:[],files:[],upload:[],memory:[],open:[true,true]};$('.modal')?.remove();go('education')}
+function loadIssueEducation(agent){if(educationBusy)return;if(!checked('issue-consent')||!val('issue-question').trim()||!val('issue-answer').trim()){toast('질문·정정 답변과 자료 이용 동의를 확인하세요.');return;}const q=val('issue-question'),a=val('issue-answer');resetEducationDraft();educationAgent=agent;trainingChat=[];educationMethod='faq';educationDraft={values:{'faq-q':q,'faq-a':a},dates:[],files:[],upload:[],memory:[],open:[true,true]};$('.modal')?.remove();go('education')}
 
 let readyDraftAgent='',readyDraftList=[];
 async function offerReadyDrafts(agent='',always=false){
@@ -3903,7 +5757,7 @@ async function sendExternalReply(){
 }
 
 function renderInboxList(ts,brands){if(inboxCenter())return renderCenterList(ts);return ts.map(t=>`<button type="button" onclick="openInboxThread('${t.id}')" class="line inbox-entry inbox-history-entry ${threadId===t.id?'selected':''}${t.sample?' sample-record':''} ${t.unread?'is-unread':'is-read'}">${inboxAvatar(t,consultationTitle(t))}<span class="inbox-history-body"><small>${e(brands.find(a=>a.id===t.agent)?.settings.brand||(t.agent?'이전 브랜드':me.settings.brand))} · ${inboxChannelBadge(t)} · ${e(inboxWorkLabel(t))}${t.manual?' · 개별 직접 상담':t.paused_by?' · '+e(pauseLabel(t.paused_by)):' · AI 허용'} · ${e(new Date((t.activity||t.created)*1000).toLocaleDateString('ko-KR'))}</small><span class="inbox-excerpt">${t.consultation?.title?'<strong>'+e(consultationTitle(t))+'</strong> · ':''}${e(t.consultation?.summary||sampleTitle(t.last||'새 상담',t.sample))}</span>${!t.sample&&t.kind!=='test'&&(t.assignment?.assignee||t.assignment?.priority==='urgent'||t.assignment?.priority==='high'||t.assignment?.due_date)?`<small>${e(t.assignment.assignee||'미배정')} · ${e(priorityNames[t.assignment.priority]||'보통')}${t.assignment.due_date?' · 기한 '+e(t.assignment.due_date):''}</small> `:''}</span>${inboxUnreadBadge(inboxAttentionCount(t))}</button>`).join('')||emptyState('조건에 맞는 상담이 없습니다.');}
-async function openInboxThread(id){if(threadId&&id!==threadId){if(inboxReplyDraftActive()&&!confirm('작성 중인 내용을 닫고 다른 상담을 열까요?'))return;await leaveTemporary();}threadId=id;await render()}
+async function openInboxThread(id){if(threadId&&id!==threadId){if(inboxReplyDraftActive()&&!confirm('작성 중인 내용을 닫고 다른 상담을 열까요?'))return;await leaveTemporary();}threadId=id;if(inboxCenter())centerReadOnOpen=id;await render()}
 async function markInboxRead(id,msg){await act(async()=>{await api('/api/inbox/'+enc(id)+'/read',{message:msg});toast('읽음 처리했습니다.');await pollInbox(true)})}
 async function refreshInboxNow(){if((['staff-reply','external-reply'].some(id=>$('#'+id)?.value)||$('#inbox-note')?.value!==$('#inbox-note')?.defaultValue||$('#inbox-tags')?.value!==$('#inbox-tags')?.defaultValue)&&!confirm('작성 중인 답변 또는 메모가 있습니다. 새로고침할까요?'))return;await render()}
 const inboxReadCursors=new Map();
@@ -3936,7 +5790,7 @@ function pollInbox(force=false){
  const isCurrent=()=>inboxWorkspace()&&list.isConnected&&scope===inboxRefreshScope();
  const request=(async()=>{
   try{
-   const threads=await loadInboxThreads();
+   const threads=await loadInboxThreads({background:!force});
    if(!isCurrent())return false;
    const next=JSON.stringify(threads);
    const changed=next!==inboxSnapshot;
@@ -3946,7 +5800,7 @@ function pollInbox(force=false){
    }
    if(inboxCenter())refreshCenterAges(list);
    if(threadId){
-    let detail=await inboxDetailFor(threadId);
+    let detail=await inboxDetailFor(threadId,{background:!force});
     if(!isCurrent())return false;
     const lease=inboxTemporary(detail);
     if(lease&&inboxReplyDraftActive()&&Date.now()/1000>lease.expires-30&&Date.now()-temporaryRenewAt>10000){temporaryRenewAt=Date.now();if(detail.sample){lease.expires=Date.now()/1000+(lease.seconds||300);}else{await api('/api/inbox/'+enc(threadId),{renew_temporary:lease.lease});detail=await api('/api/inbox/'+enc(threadId));if(!isCurrent())return false;}}
@@ -4121,7 +5975,7 @@ async function openKakaoConsultRequest(agent=''){await act(async()=>{
  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[];
  const r=await api('/api/kakao-consultation/request?agent='+enc(agent)),v=r.request||{};
  kakaoConsultAgent=agent;
- modal('카카오 상담톡 연결 신청',brandSelect('consult-kakao-brand',brands,agent,'openKakaoConsultRequest(this.value)')+
+ channelConnectionModal('kakao_consult','카카오 상담톡 연결 신청',brandSelect('consult-kakao-brand',brands,agent,'openKakaoConsultRequest(this.value)')+
  '<p class="muted">현재 연결 신청 정보만 저장합니다. 실제 API 연결, 비용 결제, 메시지 발송은 아직 지원하지 않습니다. 비밀번호와 API 키는 입력하지 마세요.</p>'+
  label('계약 방식',select('consult-kakao-mode',[['own_contract','기존 딜러 계약 사용 · 공급료 직접 납부'],['managed_prepaid','CS AI 공급 계약 사용 · 선불 방식 예정']],v.mode||'own_contract').replace('<select','<select onchange="syncKakaoConsultMode()"'))+
  label('카카오 비즈니스 채널 ID 또는 이름',input('consult-kakao-channel',v.channel_ref||''))+

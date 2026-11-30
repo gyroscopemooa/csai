@@ -6,8 +6,10 @@ browser/anon/authenticated roles never receive access. Transactions serialize
 through an advisory lock to preserve the application's existing quota and booking
 invariants. No connection is opened by importing this module.
 """
+import atexit
 import re
 from contextlib import contextmanager
+from threading import Lock
 from urllib.parse import urlsplit, parse_qs
 
 SCHEMA='csai_private'
@@ -20,7 +22,7 @@ def checked_name(name):
     if not IDENT.fullmatch(name):raise ValueError('Invalid SQL identifier')
     return '"'+name+'"'
 
-def translate(sql):
+def translate(sql, *, parameterized=False):
     # Preserve literals and quoted identifiers; translate bind markers, not user data.
     ignore=bool(re.match(r'\s*INSERT\s+OR\s+IGNORE\s+INTO\b',sql,re.I))
     if ignore:sql=re.sub(r'^\s*INSERT\s+OR\s+IGNORE\s+INTO\b','INSERT INTO',sql,flags=re.I)
@@ -30,9 +32,10 @@ def translate(sql):
     for match in TOKEN.finditer(sql):
         token=match.group()
         if token=='?':token='%s'
-        elif token=='end':token='"end"'
+        elif token in ('end','window'):token=checked_name(token)
         elif ddl and token.upper()=='INTEGER':token='BIGINT'
         elif ddl and token.upper()=='REAL':token='DOUBLE PRECISION'
+        if parameterized and match.group()!='?':token=token.replace('%','%%')
         result.append(token)
     sql=''.join(result)
     if ignore:
@@ -59,7 +62,7 @@ class Connection:
             else:raise ValueError('Unsupported SQLite metadata query')
             if name not in allowed:raise ValueError('Unsupported SQLite metadata table')
             return self.raw.execute("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=%s AND table_name=%s",(SCHEMA,name))
-        q=translate(sql)
+        q=translate(sql, parameterized=bool(args))
         cur=self.raw.execute(q,tuple(args)) if args else self.raw.execute(q)
         m=re.match(r'\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z_0-9]*)\s*\(',sql,re.I)
         if m:
@@ -77,7 +80,7 @@ class Connection:
         return cur
 
     def executemany(self,sql,parameters):
-        with self.raw.cursor() as cur:cur.executemany(translate(sql),parameters)
+        with self.raw.cursor() as cur:cur.executemany(translate(sql, parameterized=True),parameters)
 
     def executescript(self,script):
         # All application schema scripts are static DDL; no procedural blocks.
@@ -94,21 +97,46 @@ def validate_dsn(dsn):
         raise RuntimeError('PostgreSQL SSL is required')
     return dsn
 
+_pools = {}
+_pool_lock = Lock()
+
+
+@atexit.register
+def close_pools():
+    with _pool_lock:
+        pools = list(_pools.values())
+        _pools.clear()
+    for pool in pools:
+        pool.close()
+
+
+def connection_pool(dsn):
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    with _pool_lock:
+        if dsn not in _pools:
+            validated = validate_dsn(dsn)
+            sslmode = parse_qs(urlsplit(validated).query).get('sslmode', ['require'])[-1]
+            pool = ConnectionPool(
+                validated, min_size=1, max_size=4, timeout=12, max_idle=60,
+                check=ConnectionPool.check_connection, open=False,
+                kwargs={'sslmode': sslmode, 'connect_timeout': 10,
+                        'row_factory': dict_row, 'prepare_threshold': None},
+            )
+            pool.open()
+            _pools[dsn] = pool
+        return _pools[dsn]
+
+
 @contextmanager
 def connect(dsn,write=False):
-    import psycopg
-    from psycopg.rows import dict_row
-    raw=psycopg.connect(validate_dsn(dsn),sslmode='require' if 'sslmode=' not in dsn else parse_qs(urlsplit(dsn).query)['sslmode'][-1],connect_timeout=10,row_factory=dict_row)
-    try:
-        raw.execute('SET LOCAL search_path TO csai_private, pg_catalog')
-        raw.execute("SET LOCAL statement_timeout TO '45s'")
-        raw.execute("SET LOCAL lock_timeout TO '30s'")
+    with connection_pool(dsn).connection() as raw:
+        raw.execute("SET LOCAL search_path TO csai_private, pg_catalog;"
+                    " SET LOCAL statement_timeout TO '45s';"
+                    " SET LOCAL lock_timeout TO '30s'")
         raw.execute('SELECT pg_advisory_xact_lock(%s)',(LOCK_ID,))
         exists=raw.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name='csai_private'").fetchone()
         if not exists:raise RuntimeError('Run the private schema bootstrap SQL first')
         yield Connection(raw)
-        if write:raw.commit()
-        else:raw.rollback()
-    except BaseException:
-        raw.rollback();raise
-    finally:raw.close()
+        if not write:raw.rollback()

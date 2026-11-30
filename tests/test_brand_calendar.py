@@ -95,6 +95,11 @@ def test_brand_customer_change_requires_approval_and_ownership():
     path='/api/customer/bookings/'+d['id']+'/change'
     req={'token':token,'action':'change','start':day+'T15:00','confirmed':True}
     assert v.post(path,json=req|{'token':other}).status_code==404
+    availability='/api/booking/availability'
+    query={'token':token,'date':day,'change_booking_id':d['id']}
+    slots=post(u,availability,query)
+    assert '13:30' in slots and '13:00' not in slots
+    assert v.post(availability,json=query|{'token':other}).status_code==404
     change=post(u,path,req)
     assert change['state']=='pending'
     assert u.post(path,json=req).status_code==409

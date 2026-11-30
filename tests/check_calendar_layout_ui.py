@@ -53,6 +53,7 @@ with sync_playwright() as pw:
     brand = post(page.request, "/api/agents", {"create": True, "brand": "별도 일정 브랜드", "welcome": "안녕하세요"})
     customer = pw.request.new_context()
     slug = answer(page.request.get(BASE + "/api/me"))["slug"]
+    page.evaluate("(slug) => sessionStorage.setItem('csai-hide-samples:' + slug, '1')", slug)
     token = post(customer, "/api/session", {"slug": slug})["token"]
     pending = customer_booking(customer, token, FIRST, "13:00", "첫 날짜 승인 대기")
     assert pending["status"] == "pending"
@@ -99,23 +100,37 @@ with sync_playwright() as pw:
         manual.get_by_role("button", name="일정 등록", exact=True).click()
     assert answer(created.value)["status"] == "confirmed"
 
-    period = page.locator("#calendar-period-toggle")
-    period.click()
-    expect(period).to_be_focused()
-    page.locator("#range-start").fill(FIRST)
-    page.locator("#range-end").fill(FIRST)
-    page.locator(".calendar-range-fields").get_by_role("button", name="조회", exact=True).click()
+    calendar = page.locator("#db-calendar")
+
+    def pick_date(day):
+        month = day[:7]
+        current = calendar.locator("[data-date]").last.get_attribute("data-date")[:7]
+        while current != month:
+            name = "다음 달" if current < month else "이전 달"
+            calendar.get_by_role("button", name=name).press("Enter")
+            page.wait_for_function("document.querySelectorAll('#db-calendar .db-calendar-month').length === 1")
+            current = calendar.locator("[data-date]").last.get_attribute("data-date")[:7]
+        cell = calendar.locator(f'[data-date="{day}"]')
+        cell.focus()
+        expect(cell).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(cell).to_have_attribute("aria-pressed", "true")
+
+    pick_date(FIRST)
+    pick_date(str(datetime.fromisoformat(FIRST).date() + timedelta(days=1)))
     expect(count).to_have_text("1건")
     expect(results.get_by_text("직접 등록 일정")).to_be_visible()
+    manual_record = results.locator(".line").filter(has_text="직접 등록 일정")
     for name in ("완료", "취소", "일정 변경", "구글 일정 동기화"):
-        expect(results.get_by_role("button", name=name, exact=True)).to_be_visible()
+        expect(manual_record.get_by_role("button", name=name, exact=True)).to_be_visible()
     pending_filter = page.get_by_role("group", name="일정 상태").get_by_role("button", name="승인·결제 대기")
     pending_filter.click()
     expect(pending_filter).to_have_attribute("aria-pressed", "true")
     expect(pending_filter).to_be_focused()
     expect(results.get_by_text("첫 날짜 승인 대기")).to_be_visible()
     expect(results.get_by_text("직접 등록 일정")).to_have_count(0)
-    period.click()
+    page.reload(wait_until="networkidle")
+    pick_date(FIRST)
     expect(count).to_have_text("2건")
     expect(queue.get_by_text("둘째 날짜 결제 대기")).to_be_visible()
     expect(results.get_by_text("둘째 날짜 결제 대기")).to_have_count(0)
@@ -151,7 +166,7 @@ with sync_playwright() as pw:
         assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth")
         for name in TOOLS:
             expect(toolbar.get_by_role("button", name=name)).to_be_visible()
-        expect(period).to_be_visible()
+        expect(calendar).to_be_visible()
     customer.dispose()
     browser.close()
 

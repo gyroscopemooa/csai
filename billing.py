@@ -114,17 +114,43 @@ def assist_quote(body):
     total = sum(ASSIST_FEES[k] for k in clean) - ASSIST_DISCOUNTS[len(clean)]
     return 'assistance', {'details': clean, 'email': email.strip()}, total
 
+def require_special_learning_checkout(ws):
+    require(DEMO and not SHARED_TEST and DB_BACKEND == 'sqlite', '로컬 테스트 결제에서만 사용할 수 있습니다.', 403)
+    from urllib.parse import urlsplit
+    from re import fullmatch
+    require(urlsplit(APP_URL).hostname in ('127.0.0.1', 'localhost'), '로컬 테스트 결제에서만 사용할 수 있습니다.', 403)
+    with db() as c:
+        workspace = getw(c, ws)
+        require(workspace and fullmatch(r'demo:[A-Za-z0-9_-]+:developer', workspace['owner']),
+                '개발 검수 계정만 이용할 수 있습니다.', 403)
+
+
 def quote(body):
     kind=body.get('kind')
     if kind=='assistance':return assist_quote(body)
+    if kind=='special_learning':
+        from special_entitlements import PRICES
+        from special_learning_sandbox import MONTHLY_CREDITS
+        return kind, {'package': kind, 'monthly_credits': MONTHLY_CREDITS}, PRICES[kind]
     require(kind in ['subscription','education','message','memory_import'],'상품 유형 오류',422)
     if kind=='subscription':
-        plan=body.get('plan');require(plan in PLAN and plan!='free','유료 요금제 선택 필요',422);a,n=normalize_addons(body.get('addons',[]))
-        count=body.get('brand_quantity',1 if 'extra_agent' in a else 0)
+        plan=body.get('plan')
+        require(isinstance(plan,str) and plan in PLAN and plan!='free','유료 요금제 선택 필요',422)
+        preset=body.get('preset')=='best_full'
+        selected=['all',*ADD] if preset else body.get('addons',[])
+        a,n=normalize_addons(selected)
+        count=1 if preset else body.get('brand_quantity',1 if 'extra_agent' in a else 0)
         require(type(count) is int and 0<=count<=MAX_EXTRA_BRANDS and bool(count)==('extra_agent' in a),'추가 브랜드 수량 오류',422)
         items={'plan':plan,'addons':a}
         if count>1:items['brand_quantity']=count
-        return kind,items,PLAN[plan]['price']+n+max(0,count-1)*ADD['extra_agent']['price']
+        monthly=PLAN[plan]['price']+n+max(0,count-1)*ADD['extra_agent']['price']
+        if not preset:return kind,items,monthly
+        _,education,education_price=quote({'kind':'education','sku':body.get('education_sku','pro')})
+        packs=[quote({'kind':'message','name':name,'quantity':1000}) for name in ('알림톡','SMS')]
+        one_time=education_price+sum(price for _,_,price in packs)
+        items.update(preset='best_full',monthly=monthly,one_time=one_time,education=education,
+                     messages=[item for _,item,_ in packs])
+        return kind,items,monthly+one_time
     if kind=='memory_import':
         agent=bounded(body.get('agent',''),100);return kind,{'agent':agent},CAT['memory_import']['price']
     if kind=='education':
@@ -137,21 +163,25 @@ def next_month(t):
 def order_view(r):return dict(r,items=loads(r['items']))
 @app.post('/api/billing/quote')
 def checkout_quote(body:dict,ws=Depends(ident)):
-    k,i,n=quote(body);result={'kind':k,'items':i,'amount':n,'currency':'KRW','sandbox':True}
+    k,i,n=quote(body)
+    if k=='special_learning':require_special_learning_checkout(ws)
+    result={'kind':k,'items':i,'amount':n,'currency':'KRW','sandbox':True}
     if k=='subscription':
         with db() as c:
             w=getw(c,ws);sub=w.get('subscription') if w.get('subscription_active') else None
-            previous=one(c,"SELECT amount FROM checkout_order WHERE id=? AND ws=? AND status='paid'",(sub['order_id'],ws)) if sub else None
-            old=previous['amount'] if previous else (PLAN[w['plan']]['price']+normalize_addons(loads(w['addons']))[1]+max(0,brand_quantity(w)-1)*ADD['extra_agent']['price'] if w['plan']!='free' else 0)
-            delta=n-old
+            previous=one(c,"SELECT amount,items FROM checkout_order WHERE id=? AND ws=? AND status='paid'",(sub['order_id'],ws)) if sub else None
+            old=loads(previous['items']).get('monthly',previous['amount']) if previous else (PLAN[w['plan']]['price']+normalize_addons(loads(w['addons']))[1]+max(0,brand_quantity(w)-1)*ADD['extra_agent']['price'] if w['plan']!='free' else 0)
+            monthly=i.get('monthly',n)
+            delta=monthly-old
             remaining=max(0,sub['period_end']-now()) if sub else 0
             duration=max(1,sub['period_end']-sub['period_start']) if sub else 1
             estimate=(max(0,delta)*remaining+duration-1)//duration if sub and previous else None
-            result['change']={'current_monthly':old,'next_monthly':n,'monthly_delta':delta,'period_end':sub['period_end'] if sub else None,'estimated_upgrade_proration':estimate,'actual_charge_verified':False,'sandbox_only':True}
+            result['change']={'current_monthly':old,'next_monthly':monthly,'monthly_delta':delta,'period_end':sub['period_end'] if sub else None,'estimated_upgrade_proration':estimate,'actual_charge_verified':False,'sandbox_only':True}
     return result
 @app.post('/api/billing/orders')
 def checkout_create(body:dict,ws=Depends(ident)):
     require(DEMO,'실제 PG 미연결',503);k,i,n=quote(body);client=bounded(body.get('client',''),100);require(client,'요청 ID 필요',422)
+    if k=='special_learning':require_special_learning_checkout(ws)
     with db(True) as c:
         require(sandbox_allowed(c,getw(c,ws)),'공유 환경에서는 운영자만 테스트 구매할 수 있습니다.',403)
         if k=='message' and i['name']=='이메일':require('email' in entitlements(getw(c,ws)),'이메일 알림 자동화 이용권 필요',403)
@@ -190,6 +220,17 @@ def checkout_confirm(i:str,ws=Depends(ident)):
                 u=one(c,'SELECT n FROM usage WHERE ws=? AND period=?',(ws,month()))
                 if not sub and u:c.execute('INSERT OR IGNORE INTO usage VALUES(?,?,?)',(ws,'sub:'+str(start),u['n']))
             c.execute('INSERT INTO subscription VALUES(?,?,?,?,?) ON CONFLICT(ws) DO UPDATE SET period_start=excluded.period_start,period_end=excluded.period_end,cancel_at_end=0,order_id=excluded.order_id',(ws,start,end,0,i));settings=loads(w['settings']);settings['_extra_brand_quantity']=x.get('brand_quantity',1 if 'extra_agent' in x['addons'] else 0);c.execute('UPDATE workspace SET plan=?,addons=?,settings=? WHERE id=?',(x['plan'],dump(x['addons']),dump(settings),ws))
+            if x.get('preset')=='best_full':
+                quantity=x['education']['quantity']
+                c.execute('UPDATE workspace SET credits=credits+? WHERE id=?',(quantity,ws))
+                c.execute('INSERT INTO ledger VALUES(?,?,?,?,?,?)',(uid(),ws,'education',quantity,i,now()))
+                for pack in x['messages']:
+                    c.execute('INSERT INTO message_balance VALUES(?,?,?) ON CONFLICT(ws,kind) DO UPDATE SET n=message_balance.n+excluded.n',
+                              (ws,pack['name'],pack['quantity']))
+        elif r['kind']=='special_learning':
+            require_special_learning_checkout(ws)
+            from special_learning_sandbox import confirm_order
+            require(confirm_order(c, ws, i), '이번 달 SPECIAL Learning 테스트 주문이 이미 있습니다.', 409)
         elif r['kind']=='assistance':
             notify_assistance(c,i,'연동 대행 결제 접수')
             require(assist_active(c,ws),'월 구독 결제 후 신청할 수 있습니다.',403)
@@ -240,8 +281,22 @@ def sandbox_refund(i:str,body:dict,ws=Depends(ident)):
         if row['kind']=='subscription':
             sub=one(c,'SELECT * FROM subscription WHERE ws=?',(ws,))
             require(sub and sub['order_id']==i,'현재 구독의 최신 주문만 자동 테스트 환불할 수 있습니다.',409)
+            if items.get('preset')=='best_full':
+                quantity=items['education']['quantity']
+                require(w['credits']>=quantity,'잔여 크레딧이 부족하여 자동 전액 환불 불가',409)
+                for pack in items['messages']:
+                    balance=one(c,'SELECT n FROM message_balance WHERE ws=? AND kind=?',(ws,pack['name']))
+                    require(balance and balance['n']>=pack['quantity'],'잔여 메시지 잔액 부족',409)
+                    c.execute('UPDATE message_balance SET n=n-? WHERE ws=? AND kind=?',
+                              (pack['quantity'],ws,pack['name']))
+                c.execute('UPDATE workspace SET credits=credits-? WHERE id=?',(quantity,ws))
+                c.execute('INSERT INTO ledger VALUES(?,?,?,?,?,?)',(uid(),ws,'education_refund',quantity,i,now()))
             c.execute('UPDATE subscription SET period_end=?,cancel_at_end=1 WHERE ws=?',(min(now(),sub['period_end']),ws))
             c.execute("UPDATE workspace SET plan='free',addons='[]',enabled=0,free_used=1 WHERE id=?",(ws,))
+        elif row['kind']=='special_learning':
+            require_special_learning_checkout(ws)
+            from special_learning_sandbox import refund_order
+            refund_order(c, ws, i)
         elif row['kind']=='education':
             n=items['quantity']
             require(w['credits']>=n,'잔여 크레딧이 부족하여 자동 전액 환불 불가',409)

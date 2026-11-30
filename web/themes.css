@@ -18,6 +18,16 @@
 .phone.theme-toss .notice a,.phone.theme-messenger .notice a,.phone.theme-premium .notice a{color:#236fde}
 .phone.theme-toss .phone-foot,.phone.theme-messenger .phone-foot,.phone.theme-premium .phone-foot{color:#6b7684}
 .phone.theme-toss .chat-pending,.phone.theme-messenger .chat-pending,.phone.theme-premium .chat-pending{background:#eef0f2;color:#394250}
+.phone.theme-honey{background:#fffaf3;border-color:#e8ddcd;color:#29231e}
+.phone.theme-honey .phone-head,.phone.theme-honey .chat-bottom{background:#fffaf3;border-color:#e8ddcd;color:#29231e}
+.phone.theme-honey .messages,.phone.theme-honey .notice{background:#f3ece4;color:#29231e}
+.phone.theme-honey .bubble:not(.user){background:#fff;border-color:#e9ddd0;color:#29231e;border-radius:18px 18px 18px 6px}
+.phone.theme-honey .bubble.user{background:#ffdc7e;border-color:#ecc96a;color:#29231e;border-radius:18px 18px 6px 18px}
+.phone.theme-honey .chat-day,.phone.theme-honey .chat-author,.phone.theme-honey .phone-foot{color:#675a50}
+.phone.theme-honey .compose textarea{background:#fff;border-color:#ded2c1;color:#29231e}
 .phone.density-compact .messages{gap:6px}
 .phone.density-roomy .messages{gap:18px}
 .phone.radius-square .bubble.user,.phone.radius-square .bubble:not(.user){border-radius:5px}
+
+.phone.has-chat-background .messages{background:var(--chat-background)}
+.phone.has-chat-background .chat-day,.phone.has-chat-background .chat-author{color:var(--chat-background-ink)}

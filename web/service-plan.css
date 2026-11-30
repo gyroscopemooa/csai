@@ -63,8 +63,7 @@
 }
 
 /* CSAI service library editorial design v2 — scoped to this route. */
-.layout[data-route="service-plan"] main:has(>.setup-dock){padding-block-end:24px}
-.layout[data-route="service-plan"] .setup-dock{display:none!important}
+@media print{.layout[data-route="service-plan"] .setup-dock{display:none!important}}
 .layout[data-route="service-plan"]>main{min-width:0;max-width:100%;overflow-x:clip}
 .sp-design-v2{--sp-ink:#172b43;--sp-body:#43546a;--sp-muted:#63748a;--sp-line:#dce4ec;--sp-accent:#2762a5;--sp-pale:#eef4fa;--sp-paper:#fff;max-width:1100px;margin-inline:auto;min-width:0;color:var(--sp-ink);font-size:15px;line-height:1.65;overflow-wrap:anywhere;scroll-margin-top:16px}
 .sp-design-v2 *{box-sizing:border-box}

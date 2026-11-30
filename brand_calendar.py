@@ -84,14 +84,20 @@ def customer_list(c,v):
     bs=rows(c,"SELECT b.* FROM brand_booking b JOIN brand_booking_customer x ON x.ws=b.ws AND x.agent=b.agent AND x.booking=b.id WHERE b.ws=? AND b.agent=? AND x.visitor=? AND b.status NOT IN ('draft','superseded') ORDER BY b.start",(v['ws'],v['agent'],v['token']))
     return {'bookings':[view(b) for b in bs],'canChange':s['allow_customer_change'] and 'change_booking' in entitlements(w),'canRecover':False,'requests':rows(c,'SELECT id,booking,action,start,state FROM brand_booking_change WHERE ws=? AND agent=? AND visitor=? ORDER BY created DESC',(v['ws'],v['agent'],v['token'])),'brandScoped':True}
 
-def customer_change(c,v,i,body):
-    from app import require,interval
-    import ops
+def customer_change_booking(c,v,i):
+    from app import require
     w,s=customer_scope(c,v);ws=v['ws'];agent=v['agent']
     require('change_booking' in entitlements(w) and s['allow_customer_change'],'고객 예약 변경 기능이 꺼져 있습니다.',403)
     b=one(c,"SELECT b.* FROM brand_booking b JOIN brand_booking_customer x ON x.ws=b.ws AND x.agent=b.agent AND x.booking=b.id WHERE b.ws=? AND b.agent=? AND b.id=? AND x.visitor=?",(ws,agent,i,v['token']))
     require(b and b['status']=='confirmed','변경 가능한 본인 예약 없음',404)
     require(datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'지난 예약은 변경할 수 없습니다.',409)
+    return s,b
+
+
+def customer_change(c,v,i,body):
+    from app import require,interval
+    import ops
+    s,b=customer_change_booking(c,v,i);ws=v['ws'];agent=v['agent']
     action=body.get('action');require(body.get('confirmed') is True and action in ('cancel','change'),'고객 최종 확인 필요',422)
     require(not one(c,"SELECT id FROM brand_booking_change WHERE ws=? AND agent=? AND booking=? AND state='pending'",(ws,agent,i)),'이미 승인 대기 중인 요청이 있습니다.',409)
     a=z=''
@@ -133,9 +139,9 @@ def register(app,ident):
     def get(agent:str,ws=Depends(ident)):
         with db() as c:
             w=access(c,ws,agent)
-            from app import booking_consultation_thread
+            from app import linked_booking_thread
             items=rows(c,"SELECT b.*,x.visitor AS linked_visitor FROM brand_booking b LEFT JOIN brand_booking_customer x ON x.ws=b.ws AND x.agent=b.agent AND x.booking=b.id WHERE b.ws=? AND b.agent=? AND b.status NOT IN ('draft','superseded') ORDER BY b.start",(ws,agent))
-            return {'settings':config(c,ws,agent),'bookings':[view(b)|{'consultation_thread':booking_consultation_thread(c,w,b['linked_visitor'] or '')} for b in items]}
+            return {'settings':config(c,ws,agent),'bookings':[view(b)|{'consultation_thread':linked_booking_thread(c,w,agent,b['id'],b['linked_visitor'] or '')} for b in items]}
     @app.post('/api/brand-calendar/{agent}/settings')
     def save(agent:str,body:dict,ws=Depends(ident)):
         with db(True) as c:
@@ -192,6 +198,8 @@ def register(app,ident):
             data=validate_fields(s,body.get('payload',{}));resource=resource_id(s,body);start,end=interval(s,body.get('start',''));require(available(c,ws,agent,start,end,s['buffer'],resource),'예약 시간이 겹칩니다.',409)
             paid=body.get('paid') is True;i=uid();status='pending_payment' if s['payment_required'] and not paid else 'confirmed'
             c.execute('INSERT INTO brand_booking VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(i,ws,agent,start,end,resource,dump(data),dump(s['fields']),s['template_version'],status,1,int(paid),now()))
+            from app import attach_booking_conversation
+            attach_booking_conversation(c,w,agent,i,body.get('thread'))
             return view(one(c,'SELECT * FROM brand_booking WHERE ws=? AND agent=? AND id=?',(ws,agent,i)))
     @app.post('/api/brand-calendar/{agent}/bookings/{i}')
     def edit(agent:str,i:str,body:dict,ws=Depends(ident)):
