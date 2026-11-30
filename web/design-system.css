@@ -2008,3 +2008,41 @@ button.inbox-entry.inbox-history-entry{position:relative;display:grid;grid-templ
 .inbox-history-body>.inbox-excerpt{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;margin:0}
 button.inbox-entry.inbox-history-entry.is-unread .inbox-history-body{padding-bottom:2px}
 button.inbox-entry.inbox-history-entry.is-unread .inbox-history-body>small:last-child{padding-right:32px}
+
+/* Mobile management screens: preserve actions and desktop layout while separating controls. */
+@media(max-width:700px){
+ .layout[data-route="calendar"] #db-calendar:has(> .ui-actions > button[onclick="showPreviewCalendarWeek()"]){
+  display:flex;flex-direction:column;gap:var(--ds-2);
+ }
+ .layout[data-route="calendar"] #db-calendar > .ui-actions:has(> button[onclick="showPreviewCalendarWeek()"]){
+  order:1;justify-content:flex-end;margin:0;padding-top:var(--ds-2);border-top:1px solid var(--ds-border);
+ }
+ .layout[data-route="calendar"] #db-calendar > .ui-actions > button[onclick="showPreviewCalendarWeek()"]{
+  min-height:40px;padding:6px 12px;font-size:12px;white-space:normal;
+ }
+ .layout[data-route="calendar"] #db-calendar .db-calendar-foot{flex-wrap:wrap;min-width:0}
+ .layout[data-route="calendar"] .calendar-results .line > .row,
+ .layout[data-route="calendar"] .calendar-task-content .line > .row{flex-wrap:wrap;gap:var(--ds-2)}
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card:not(.paid-preview-notice) > .ui-actions{
+  align-items:stretch;gap:var(--ds-2);margin-block:var(--ds-3);
+ }
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card:not(.paid-preview-notice) > .ui-actions + .line{margin-top:var(--ds-4)}
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card:not(.paid-preview-notice) > .ui-actions > .ui-button{
+  min-height:40px;max-width:100%;min-width:0;white-space:normal;word-break:keep-all;line-height:1.35;
+ }
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button){
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-2);min-width:0;
+ }
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > :is(b,strong,p){
+  flex:0 0 100%;min-width:0;margin:0;overflow-wrap:anywhere;
+ }
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > small{margin:0;overflow-wrap:anywhere}
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > small:empty{display:none}
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > .ui-button{
+  margin:0;min-height:40px;max-width:100%;white-space:normal;word-break:keep-all;
+ }
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > select{
+  flex:0 0 100%;width:100%;min-width:0;max-width:100%;margin:var(--ds-1) 0 0;
+ }
+ .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > select + .ui-button{margin-left:auto}
+}
