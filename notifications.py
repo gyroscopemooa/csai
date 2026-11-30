@@ -32,6 +32,17 @@ def claim_email(c,w,event):
     c.execute('INSERT INTO email_quota_claim VALUES(?,?,?,?,?)',(w['id'],event,usage_period(w),source,now()))
     return True
 
+def release_email(c,ws,event):
+    """Return a reserved unit once, preserving the event claim as a duplicate guard."""
+    claim=one(c,'SELECT source FROM email_quota_claim WHERE ws=? AND event=?',(ws,event))
+    if not claim or claim['source'] not in ('included','extra'):return False
+    source=claim['source']
+    result=c.execute('UPDATE email_quota_claim SET source=? WHERE ws=? AND event=? AND source=?',('released_'+source,ws,event,source))
+    if result.rowcount!=1:return False
+    if source=='extra':
+        c.execute("INSERT INTO message_balance VALUES(?,?,1) ON CONFLICT(ws,kind) DO UPDATE SET n=message_balance.n+1",(ws,'이메일'))
+    return True
+
 def official_from():
     from email.utils import parseaddr
     sender=os.getenv('RESEND_FROM','')
