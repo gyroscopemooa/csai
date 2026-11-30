@@ -111,7 +111,11 @@ def register(app,ident):
     def disable(i:str,channel:str,agent:str='',ws=Depends(ident)):
         validate(channel,agent)
         with db(True) as c:
-            check(c,ws);c.execute('UPDATE booking_message_contact SET active=0 WHERE ws=? AND agent=? AND booking=? AND channel=?',(ws,agent,i,channel))
+            check(c,ws)
+            m=contact(c,ws,agent,i,channel)
+            if m:
+                c.execute('UPDATE booking_message_contact SET active=0 WHERE ws=? AND agent=? AND booking=? AND channel=?',(ws,agent,i,channel))
+                c.execute("UPDATE booking_message_preview SET state='skipped' WHERE ws=? AND agent=? AND booking=? AND channel=? AND generation=? AND state='queued'",(ws,agent,i,channel,m['generation']))
         return {'ok':True}
     @app.post('/api/booking-message-preview-dispatch')
     def dispatch(ws=Depends(ident)):
