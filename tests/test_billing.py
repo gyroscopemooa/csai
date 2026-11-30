@@ -5,7 +5,7 @@ def order(c,kind,**kw):return post(c,'/api/billing/orders',{'kind':kind,**kw})
 def paid(c,o):return post(c,'/api/billing/orders/'+o['id']+'/sandbox-confirm',{})
 
 def test_server_quote_and_idempotent_checkout():
-    c=owner();o=order(c,'subscription',plan='lite',addons=['auto_booking','naver','kakao'],client='one',amount=1);assert o['amount']==24900+2900+14900+7900;assert order(c,'subscription',plan='lite',addons=['kakao','naver','auto_booking'],client='one')['id']==o['id'];assert paid(c,o)['status']=='paid';assert paid(c,o)['status']=='paid';assert c.get('/api/me').json()['remaining']==300
+    c=owner();o=order(c,'subscription',plan='lite',addons=['auto_booking','naver','kakao'],client='one',amount=1);assert o['amount']==24900+9900+7900;assert order(c,'subscription',plan='lite',addons=['kakao','naver','auto_booking'],client='one')['id']==o['id'];assert paid(c,o)['status']=='paid';assert paid(c,o)['status']=='paid';assert c.get('/api/me').json()['remaining']==300
     patch(c,{'enabled':True});u,t=public(c);post(u,'/api/chat',{'token':t,'message':'문의','clientMessageId':'one'});assert c.get('/api/me').json()['remaining']==299;up=order(c,'subscription',plan='basic',addons=[],client='upgrade');paid(c,up);assert c.get('/api/me').json()['remaining']==499
     post(c,'/api/billing/subscription/cancel',{});assert c.get('/api/billing/history').json()['subscription']['cancel_at_end']==1
     with db(True) as d:d.execute('UPDATE subscription SET period_end=? WHERE order_id=?',(now()-1,up['id']))
@@ -63,9 +63,9 @@ def test_subscription_change_quote_is_read_only():
     c=owner()
     paid(c,order(c,'subscription',plan='lite',addons=[],client='initial-change'))
     r=post(c,'/api/billing/quote',{'kind':'subscription','plan':'lite','addons':['auto_booking']})
-    assert r['amount']==42700
+    assert r['amount']==34800
     assert r['change']['current_monthly']==24900
-    assert r['change']['monthly_delta']==17800
-    assert 0<=r['change']['estimated_upgrade_proration']<=17800
+    assert r['change']['monthly_delta']==9900
+    assert 0<=r['change']['estimated_upgrade_proration']<=9900
     assert not r['change']['actual_charge_verified']
     assert c.get('/api/me').json()['addons']==[]

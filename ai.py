@@ -136,7 +136,7 @@ def answer(msg,history,settings,faq,published,addons,booking_context=None,quote_
     style=settings.get('_response_style',{})
     if style.get('notify') and re.search(r'개인정보.{0,12}(유출|침해)|법적.{0,6}조치|손해배상|화재|감전|협박|무단.{0,5}결제',msg):
         return {'reply':fallback,'unknown':False,'_owner_review':True}
-    if (re.search('예약|일정|촬영.*가능',msg) or booking_context) and 'calendar' in addons and not re.search('취소|환불|변경|예약.*안 할|예약.*안할',msg) and modes.get('booking')!='off':
+    if (re.search(r'예약|일정|(?<![가-힣])촬영\s*(?:이|은|도)?\s*가능',msg) or booking_context) and 'calendar' in addons and not re.search('취소|환불|변경|예약.*안 할|예약.*안할',msg) and modes.get('booking')!='off':
         if settings.get('_booking_intake','auto_booking' in addons):
             return booking_answer(msg,history,settings,booking_context or {})
         return {'reply':f"예약 운영시간은 {settings['open']}~{settings['close']}이며 기본 소요시간은 {settings['duration']}분입니다. 실제 가능 시간 및 예약 확정은 담당자 확인이 필요합니다. 아직 예약이 등록되거나 확정되지 않았습니다.",'unknown':False}

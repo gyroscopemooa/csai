@@ -16,6 +16,8 @@ def test_policy_documents_and_separate_acceptance():
 def test_auto_booking_requires_separate_acknowledgement():
     c = owner()
     assert c.patch('/api/settings', json={'modes': {'booking': 'auto'}}).status_code == 403
+    post(c, '/api/demo/billing', {'plan': 'lite', 'addons': ['auto_booking']})
+    assert c.patch('/api/settings', json={'modes': {'booking': 'auto'}}).status_code == 403
     v = c.get('/api/policies/status').json()['version']
     assert c.post('/api/policies/automation-ack', json={'version': v, 'errors': True, 'accuracy': True}).status_code == 422
     post(c, '/api/policies/automation-ack', {'version': v, 'errors': True, 'accuracy': True, 'approval': True})

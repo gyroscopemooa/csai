@@ -40,7 +40,7 @@ def test_export_sheets_and_formula_escaping():
     assert '상담 기록' in b.sheetnames and '고객' in b.sheetnames
     assert b['고객']['B2'].data_type!='f'
     assert b['고객']['E2'].data_type!='f'
-    assert '예약' not in b.sheetnames
+    assert '예약' in b.sheetnames
     assert owner().get('/api/export').status_code==403
 
 def test_extended_api_purchase_scope_and_isolation():

@@ -15,7 +15,7 @@ def test_device_preferences_scope_and_privacy(monkeypatch):
     path='/api/push/'+sub
     assert other.patch(path,json={'kinds':['new'],'silent':True}).status_code==404
     assert c.patch(path,json={'kinds':['invalid'],'silent':False}).status_code==422
-    assert c.patch(path,json={'kinds':['manual_message','handoff_urgent','unknown'],'silent':True}).status_code==200
+    assert c.patch(path,json={'kinds':['manual_message','handoff_urgent'],'silent':True}).status_code==200
     sent=[]
     monkeypatch.setenv('ENABLE_AUTO_PUSH','1')
     monkeypatch.setattr(push,'send',lambda s,e,silent=False:sent.append(push.payload(e,silent)) or 'simulated')

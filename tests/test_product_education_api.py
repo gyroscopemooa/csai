@@ -48,7 +48,7 @@ def test_api_access_and_revocation():
     assert c.get('/api/developer/keys').status_code==403
     post(c,'/api/demo/billing',{'plan':'lite','addons':['external_api']})
     patch(c,{'enabled':True,'price':'100원'})
-    assert c.post('/api/developer/keys',json={'label':'금지','scopes':['bookings:read']}).status_code==403
+    assert c.post('/api/developer/keys',json={'label':'금지','scopes':['bookings:change']}).status_code==403
     key=post(c,'/api/developer/keys',{'label':'테스트','scopes':['chat']})
     assert 'key' not in c.get('/api/developer/keys').json()['keys'][0]
     assert 'digest' not in c.get('/api/developer/keys').json()['keys'][0]
