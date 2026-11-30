@@ -1,5 +1,5 @@
 """Opt-in customer booking mail: verified email only, shared quota, bounded outbox."""
-import os,re,secrets,hashlib,json
+import os,re,secrets,hashlib,json,logging
 from datetime import datetime,timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
@@ -158,13 +158,31 @@ def transition(c,ws,i,agent=''):
     b,_=get_booking(c,ws,agent,i)
     observe(c,m,b)
 
+class BookingTokenLogFilter(logging.Filter):
+    """Redact bearer links from Uvicorn access log request targets."""
+    def filter(self,record):
+        if isinstance(record.args,tuple) and len(record.args)==5 and isinstance(record.args[2],str):
+            args=list(record.args)
+            args[2]=re.sub(r'(/booking-email/(?:verify|unsubscribe)/)[^/?#\s]+(?:\?[^\s]*)?',r'\g<1>[redacted]',args[2])
+            record.args=tuple(args)
+        return True
+
+logging.getLogger('uvicorn.access').addFilter(BookingTokenLogFilter())
+
+TOKEN_PAGE_HEADERS={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'}
+
+def deactivate(c,m):
+    if not m:return
+    c.execute('UPDATE booking_mail_contact SET active=0,updated=? WHERE ws=? AND agent=? AND booking=? AND active=1',(now(),m['ws'],m['agent'],m['booking']))
+    c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE ws=? AND agent=? AND booking=? AND generation=? AND state='queued'",(m['ws'],m['agent'],m['booking'],m['generation']))
+
 def token_page(mode):
     # GET never mutates: mail scanners cannot verify/unsubscribe by following links.
     label='예약 이메일 주소 확인' if mode=='verify' else '예약 이메일 수신 해제'
-    return HTMLResponse('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+label+'</title><main><h1>'+label+'</h1><p>본인이 요청한 경우에만 아래 버튼을 누르세요.</p><form method="post"><button type="submit">'+label+'</button></form></main></html>')
+    return HTMLResponse('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+label+'</title><main><h1>'+label+'</h1><p>본인이 요청한 경우에만 아래 버튼을 누르세요.</p><form method="post"><button type="submit">'+label+'</button></form></main></html>',headers=TOKEN_PAGE_HEADERS)
 
 def result_page(message):
-    return HTMLResponse('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main><p>'+message+'</p></main></html>')
+    return HTMLResponse('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main><p>'+message+'</p></main></html>',headers=TOKEN_PAGE_HEADERS)
 
 def register(app,ident):
     from app import require,visitor
@@ -199,6 +217,24 @@ def register(app,ident):
             defaults_access(c,ws);check_brand(c,ws,agent)
             c.execute('INSERT INTO booking_alert_channel_templates VALUES(?,?,?,?) ON CONFLICT(ws,agent,channel) DO UPDATE SET templates=excluded.templates',(ws,agent,channel,json.dumps(templates,ensure_ascii=False)))
             return {'templates':templates,'live':False}
+    @app.get('/api/booking-alert-retention')
+    def retention_status(ws=Depends(ident)):
+        # Read-only audit; existing service policy forbids automatic deletion before approval.
+        with db() as c:
+            defaults_access(c,ws)
+            cutoff=now()-90*86400
+            w=getw(c,ws)
+            from store import sandbox_allowed,public_access
+            email=bool('email' in entitlements(w))
+            preview=bool(DEMO and not SHARED_TEST and public_access(w) and sandbox_allowed(c,w) and one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name='booking_message_preview'"))
+            def count(q,args):return one(c,q,args)['n']
+            return {'automatic_deletion':False,'review_days':90,
+                    'email_contacts':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=?',(ws,)) if email else 0,
+                    'email_inactive':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=0',(ws,)) if email else 0,
+                    'email_expired_unverified':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=1 AND verified=0 AND expires<?',(ws,now())) if email else 0,
+                    'email_old_records':count('SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=? AND created<?',(ws,cutoff)) if email else 0,
+                    'preview_contacts':count('SELECT count(*) AS n FROM booking_message_contact WHERE ws=?',(ws,)) if preview else 0,
+                    'preview_old_records':count('SELECT count(*) AS n FROM booking_message_preview WHERE ws=? AND created<?',(ws,cutoff)) if preview else 0}
     @app.get('/api/booking-alert-history')
     def alert_history(days:int=30,agent:str='all',state:str='all',export:bool=False,ws=Depends(ident)):
         require(days in (7,30,90),'조회 기간 오류',422)
@@ -301,7 +337,7 @@ def register(app,ident):
     @app.delete('/api/booking-notifications/{i}')
     def admin_disable(i:str,agent:str='',ws=Depends(ident)):
         with db(True) as c:
-            c.execute('UPDATE booking_mail_contact SET active=0,updated=? WHERE ws=? AND agent=? AND booking=?',(now(),ws,agent,i))
+            deactivate(c,contact(c,ws,agent,i))
         return {'ok':True}
     @app.post('/api/customer/bookings/{i}/email')
     def customer_save(i:str,body:dict):
@@ -333,7 +369,7 @@ def register(app,ident):
     def unsubscribe_page(token:str):return token_page('unsubscribe')
     @app.post('/booking-email/unsubscribe/{token}')
     def unsubscribe(token:str):
-        with db(True) as c:c.execute('UPDATE booking_mail_contact SET active=0,updated=? WHERE unsubscribe_token=?',(now(),token))
+        with db(True) as c:deactivate(c,one(c,'SELECT * FROM booking_mail_contact WHERE unsubscribe_token=?',(token,)))
         return result_page('예약 이메일 수신을 해제했습니다.')
     @app.post('/api/booking-notifications-demo/dispatch')
     def demo_dispatch(ws=Depends(ident)):
