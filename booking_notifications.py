@@ -85,7 +85,9 @@ def get_booking(c,ws,agent,i):
     if not w:return None,None
     if agent:
         from brand_calendar import config
-        if 'extra_agent' not in entitlements(w) or one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(ws,agent)):return None,None
+        from branding import agent_allowed
+        profile=one(c,'SELECT id,slot FROM agent_profile WHERE ws=? AND id=?',(ws,agent))
+        if 'extra_agent' not in entitlements(w) or not agent_allowed(w,profile) or one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(ws,agent)):return None,None
         b=one(c,'SELECT * FROM brand_booking WHERE ws=? AND agent=? AND id=?',(ws,agent,i))
         return b,config(c,ws,agent) if b else None
     b=one(c,'SELECT * FROM booking WHERE ws=? AND id=?',(ws,i))
@@ -202,7 +204,8 @@ def register(app,ident):
             defaults_access(c,ws)
             if agent!='all':check_brand(c,ws,agent)
             w=getw(c,ws)
-            can_preview=DEMO and not SHARED_TEST
+            from store import sandbox_allowed,public_access
+            can_preview=DEMO and not SHARED_TEST and public_access(w) and sandbox_allowed(c,w)
             cutoff=now()-days*86400
             parts=[]
             args=[]
