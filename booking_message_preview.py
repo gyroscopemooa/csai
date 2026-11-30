@@ -20,6 +20,7 @@ def contact(c,ws,agent,i,channel):
     return one(c,'SELECT * FROM booking_message_contact WHERE ws=? AND agent=? AND booking=? AND channel=?',(ws,agent,i,channel))
 
 def queue(c,m,b,kind,key):
+    if not mail.policy_allows(c,m,kind):return
     c.execute('INSERT OR IGNORE INTO booking_message_preview VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid(),m['ws'],m['agent'],m['booking'],m['channel'],m['generation'],key,kind,b['status'],b['start'],'queued',now()))
 
 def observe(c,m,b):
@@ -36,9 +37,9 @@ def observe(c,m,b):
         revision=m['revision']+1
         if kind:queue(c,m,b,kind,'transition:'+str(revision))
         c.execute('UPDATE booking_message_contact SET last_status=?,last_start=?,revision=? WHERE ws=? AND agent=? AND booking=? AND channel=?',(status,start,revision,*key))
-    elif status=='confirmed' and m['reminded_start']!=start:
+    elif status=='confirmed' and m['reminded_start']!=start and mail.policy_allows(c,m,'reminder'):
         seconds=datetime.fromisoformat(start).timestamp()-now()
-        if 3600<seconds<=86400:
+        if 3600<seconds<=mail.alert_policy(c,m['ws'],m['agent'],m['booking'])['hours']*3600:
             queue(c,m,b,'reminder','reminder:'+start)
             c.execute('UPDATE booking_message_contact SET reminded_start=? WHERE ws=? AND agent=? AND booking=? AND channel=?',(start,*key))
 
@@ -50,7 +51,9 @@ def preview(c,ws):
     for job in rows(c,"SELECT * FROM booking_message_preview WHERE ws=? AND state='queued' ORDER BY created LIMIT 30",(ws,)):
         m=contact(c,ws,job['agent'],job['booking'],job['channel'])
         b,_=mail.get_booking(c,ws,job['agent'],job['booking'])
-        valid=mail.eligible(m,b,job)
+        policy=mail.alert_policy(c,job['ws'],job['agent'],job['booking'])
+        if job['kind']=='reminder' and m and m['active'] and m['verified'] and m['generation']==job['generation'] and b and b['status']=='confirmed' and b['start']==job['start_snapshot'] and 'reminder' in policy['events'] and datetime.fromisoformat(b['start']).timestamp()-now()>policy['hours']*3600:continue
+        valid=mail.eligible(m,b,job,policy)
         c.execute('UPDATE booking_message_preview SET state=? WHERE id=?',('simulated' if valid else 'skipped',job['id']))
         count+=int(valid)
     return count
