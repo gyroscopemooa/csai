@@ -1810,8 +1810,8 @@ function previewBookingAlertText(id,agent){
 
 async function openBookingAlertDefaults(agent=''){
  await act(async()=>{
-  const p=await api('/api/booking-alert-defaults?agent='+enc(agent));
-  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[];
+  const [p,list]=await Promise.all([api('/api/booking-alert-defaults?agent='+enc(agent)),has('extra_agent')?api('/api/agents/list'):null]);
+  const brands=(list?.agents||[]).filter(x=>x.available&&!x.archived);
   modal('기본 예약 알림',stack(
    label('적용 범위',select('booking-default-agent',[['','업체 공통'],...brands.map(x=>[x.id,x.settings.brand||'추가 브랜드'])],agent))+
    actionGroup(btn('선택한 브랜드 설정 열기',"openBookingAlertDefaults(val('booking-default-agent'))"))+
@@ -1884,8 +1884,8 @@ function bookingHistoryFailureGuide(){
 
 async function openBookingAlertHistory(days=30,agent='all',state='all'){
  await act(async()=>{
-  const r=await api('/api/booking-alert-history?days='+enc(days)+'&agent='+enc(agent)+'&state='+enc(state));
-  const brands=has('extra_agent')?(await api('/api/agents/list')).agents.filter(x=>x.available&&!x.archived):[];
+  const [r,list]=await Promise.all([api('/api/booking-alert-history?days='+enc(days)+'&agent='+enc(agent)+'&state='+enc(state)),has('extra_agent')?api('/api/agents/list'):null]);
+  const brands=(list?.agents||[]).filter(x=>x.available&&!x.archived);
   const names=Object.fromEntries(brands.map(x=>[x.id,x.settings.brand||'추가 브랜드']));
   const scope=[['all','전체 브랜드'],['','기본 브랜드'],...brands.map(x=>[x.id,names[x.id]])];
   const stateOptions=[['all','전체 상태'],['attention','실패·확인 필요'],['queued','발송 대기'],['accepted','발송 요청 접수'],['simulated','모의 발송'],['skipped','제외']];
