@@ -1,5 +1,5 @@
 """Opt-in customer booking mail: verified email only, shared quota, bounded outbox."""
-import os,re,secrets,hashlib
+import os,re,secrets,hashlib,json
 from datetime import datetime,timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
@@ -20,9 +20,20 @@ def init():
         CREATE INDEX IF NOT EXISTS booking_mail_queue ON booking_mail_outbox(state,retry_after,created);
         CREATE TABLE IF NOT EXISTS booking_mail_optin_log(id TEXT PRIMARY KEY,ws TEXT NOT NULL,booking TEXT NOT NULL,recipient_hash TEXT NOT NULL,created INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS booking_mail_optin_recent ON booking_mail_optin_log(recipient_hash,created);
+        CREATE TABLE IF NOT EXISTS booking_alert_policy(ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,PRIMARY KEY(ws,agent,booking));
         CREATE INDEX IF NOT EXISTS booking_mail_contact_scan ON booking_mail_contact(active,verified,checked);
         """)
 init()
+
+ALERT_EVENTS=('received','confirmed','changed','cancelled','reminder')
+ALERT_HOURS=(2,3,6,12,24,48,72)
+
+def alert_policy(c,ws,agent,i):
+    p=one(c,'SELECT events,hours FROM booking_alert_policy WHERE ws=? AND agent=? AND booking=?',(ws,agent,i))
+    return {'events':json.loads(p['events']),'hours':p['hours']} if p else {'events':list(ALERT_EVENTS),'hours':24}
+
+def policy_allows(c,m,kind):
+    return kind=='verify' or kind in alert_policy(c,m['ws'],m['agent'],m['booking'])['events']
 
 def enabled():
     return (DEMO and not SHARED_TEST) or os.getenv('ENABLE_CUSTOMER_BOOKING_EMAIL','0')=='1'
@@ -52,6 +63,7 @@ def contact(c,ws,agent,i):
     return one(c,'SELECT * FROM booking_mail_contact WHERE ws=? AND agent=? AND booking=?',(ws,agent,i))
 
 def queue(c,m,b,kind,key):
+    if not policy_allows(c,m,kind):return
     c.execute('INSERT OR IGNORE INTO booking_mail_outbox VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid(),m['ws'],m['agent'],m['booking'],m['generation'],kind,key,b['status'],b['start'],'queued',now(),0))
 
 def new_contact(c,w,agent,b,email):
@@ -93,9 +105,9 @@ def observe(c,m,b):
         if kind:queue(c,m,b,kind,'transition:'+str(rev))
         c.execute('UPDATE booking_mail_contact SET last_status=?,last_start=?,revision=? WHERE ws=? AND agent=? AND booking=?',(current,start,rev,m['ws'],m['agent'],m['booking']))
         return
-    if current=='confirmed' and m['reminded_start']!=start:
+    if current=='confirmed' and m['reminded_start']!=start and policy_allows(c,m,'reminder'):
         seconds=datetime.fromisoformat(start).timestamp()-now()
-        if 3600<seconds<=REMINDER_SECONDS and not one(c,"SELECT id FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? AND kind IN ('confirmed','changed') AND created>?",(m['ws'],m['agent'],m['booking'],m['generation'],now()-1800)):
+        if 3600<seconds<=alert_policy(c,m['ws'],m['agent'],m['booking'])['hours']*3600 and not one(c,"SELECT id FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? AND kind IN ('confirmed','changed') AND created>?",(m['ws'],m['agent'],m['booking'],m['generation'],now()-1800)):
             queue(c,m,b,'reminder','reminder:'+start)
             c.execute('UPDATE booking_mail_contact SET reminded_start=? WHERE ws=? AND agent=? AND booking=?',(start,m['ws'],m['agent'],m['booking']))
 
@@ -115,6 +127,33 @@ def result_page(message):
 
 def register(app,ident):
     from app import require,visitor
+    def policy_access(c,ws,agent,i):
+        from store import sandbox_allowed,public_access
+        w=getw(c,ws)
+        require(w and ('email' in entitlements(w) or (DEMO and not SHARED_TEST and public_access(w) and sandbox_allowed(c,w))),'예약 알림 이용권 필요',403)
+        b,_=get_booking(c,ws,agent,i);require(b,'예약 없음',404)
+        return b
+    @app.get('/api/booking-alert-policy/{i}')
+    def get_policy(i:str,agent:str='',ws=Depends(ident)):
+        with db() as c:
+            policy_access(c,ws,agent,i)
+            return alert_policy(c,ws,agent,i)
+    @app.post('/api/booking-alert-policy/{i}')
+    def save_policy(i:str,body:dict,ws=Depends(ident)):
+        agent=body.get('agent','');events=body.get('events');hours=body.get('hours')
+        require(isinstance(agent,str) and len(agent)<=100,'브랜드 오류',422)
+        require(isinstance(events,list) and all(isinstance(x,str) and x in ALERT_EVENTS for x in events),'알림 유형 오류',422)
+        require(type(hours) is int and hours in ALERT_HOURS,'알림 시간 오류',422)
+        with db(True) as c:
+            policy_access(c,ws,agent,i)
+            old=alert_policy(c,ws,agent,i)
+            selected=[x for x in ALERT_EVENTS if x in events]
+            c.execute('INSERT INTO booking_alert_policy VALUES(?,?,?,?,?) ON CONFLICT(ws,agent,booking) DO UPDATE SET events=excluded.events,hours=excluded.hours',(ws,agent,i,json.dumps(selected),hours))
+            # Discard only unsent jobs disabled by the new policy. Never replay past transitions.
+            for kind in ALERT_EVENTS:
+                if kind not in selected:
+                    c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE ws=? AND agent=? AND booking=? AND kind=? AND state='queued'",(ws,agent,i,kind))
+            return alert_policy(c,ws,agent,i)
     @app.get('/api/booking-notifications/{i}')
     def admin_status(i:str,agent:str='',ws=Depends(ident)):
         with db() as c:
@@ -199,11 +238,12 @@ def message(c,m,b,s,kind):
     brand=' '.join(str(brand).split())[:100]
     return KINDS[kind],brand+'\n예약번호: '+b['id']+'\n예약 일시: '+dt+'\n안내: '+KINDS[kind]+('\n결제 확인 후 확정됩니다.' if b['status']=='pending_payment' else '')+'\n취소 안내는 환불 완료를 의미하지 않습니다.\n수신 해제: '+APP_URL+'/booking-email/unsubscribe/'+m['unsubscribe_token']
 
-def eligible(m,b,job):
+def eligible(m,b,job,policy=None):
     if not m or not m['active'] or m['generation']!=job['generation'] or not b:return False
     if job['kind']=='verify':return not m['verified'] and m['expires']>now() and b['status'] in ('confirmed','pending','pending_payment')
+    if policy is not None and job['kind'] not in policy['events']:return False
     if not m['verified'] or b['status']!=job['status_snapshot'] or b['start']!=job['start_snapshot']:return False
-    if job['kind']=='reminder':return b['status']=='confirmed' and 0<datetime.fromisoformat(b['start']).timestamp()-now()<=REMINDER_SECONDS
+    if job['kind']=='reminder':return b['status']=='confirmed' and 0<datetime.fromisoformat(b['start']).timestamp()-now()<=(policy['hours']*3600 if policy else REMINDER_SECONDS)
     if job['kind']=='received':return b['status'] in ('pending','pending_payment')
     if job['kind']=='cancelled':return b['status']=='cancelled'
     return b['status']=='confirmed'
@@ -239,7 +279,12 @@ def tick(only_ws=None):
             if not fresh or fresh['state']!='queued':continue
             m=contact(c,job['ws'],job['agent'],job['booking'])
             b,s=get_booking(c,job['ws'],job['agent'],job['booking']);w=getw(c,job['ws'])
-            if not has_right(w) or not eligible(m,b,job):
+            policy=alert_policy(c,job['ws'],job['agent'],job['booking'])
+            if job['kind']=='reminder' and m and m['active'] and m['verified'] and m['generation']==job['generation'] and b and b['status']=='confirmed' and b['start']==job['start_snapshot'] and 'reminder' in policy['events']:
+                due=int(datetime.fromisoformat(b['start']).timestamp())-policy['hours']*3600
+                if due>now():
+                    c.execute('UPDATE booking_mail_outbox SET retry_after=? WHERE id=?',(due,job['id']));continue
+            if not has_right(w) or not eligible(m,b,job,policy):
                 c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE id=?",(job['id'],));continue
             if not notifications.claim_email(c,w,'booking-mail:'+job['id']):
                 c.execute('UPDATE booking_mail_outbox SET retry_after=? WHERE id=?',(now()+300,job['id']));continue
@@ -252,7 +297,7 @@ def tick(only_ws=None):
                 with db() as c:
                     latest=contact(c,job['ws'],job['agent'],job['booking'])
                     b,_=get_booking(c,job['ws'],job['agent'],job['booking'])
-                    permitted=can_send() and has_right(getw(c,job['ws'])) and eligible(latest,b,job)
+                    permitted=can_send() and has_right(getw(c,job['ws'])) and eligible(latest,b,job,alert_policy(c,job['ws'],job['agent'],job['booking']))
                 if permitted:
                     response=httpx.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Idempotency-Key':'csai-booking-'+job['id']},json={'from':notifications.official_from(),'to':[m['email']],'subject':subject,'text':body},timeout=15,follow_redirects=False)
                     state=response_state(response)
