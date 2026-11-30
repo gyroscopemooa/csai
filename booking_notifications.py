@@ -165,11 +165,13 @@ def transition(c,ws,i,agent=''):
     observe(c,m,b)
 
 class BookingTokenLogFilter(logging.Filter):
-    """Redact bearer links from Uvicorn access log request targets."""
+    """Redact customer access credentials and query values from access logs."""
     def filter(self,record):
         if isinstance(record.args,tuple) and len(record.args)==5 and isinstance(record.args[2],str):
             args=list(record.args)
-            args[2]=re.sub(r'(/booking-email/(?:verify|unsubscribe)/)[^/?#\s]+(?:\?[^\s]*)?',r'\g<1>[redacted]',args[2])
+            path=args[2].split('?',1)[0]
+            path=re.sub(r'(/booking-email/(?:verify|unsubscribe)/|/api/session/|/api/booking/form/)[^/?#\s]+',r'\g<1>[redacted]',path)
+            args[2]=path
             record.args=tuple(args)
         return True
 
