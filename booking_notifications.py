@@ -135,7 +135,7 @@ def status(c,ws,agent,i):
     m=contact(c,ws,agent,i)
     if not m:return {'active':False,'verified':False,'email':'','deliveries':[]}
     local,domain=m['email'].split('@',1)
-    jobs=rows(c,'SELECT o.kind,o.state,o.created,q.source AS quota_source FROM booking_mail_outbox o LEFT JOIN email_quota_claim q ON q.ws=o.ws AND q.event=('booking-mail:' || o.id) WHERE o.ws=? AND o.agent=? AND o.booking=? AND o.generation=? ORDER BY o.created DESC LIMIT 20',(ws,agent,i,m['generation']))
+    jobs=rows(c,"SELECT o.kind,o.state,o.created,q.source AS quota_source FROM booking_mail_outbox o LEFT JOIN email_quota_claim q ON q.ws=o.ws AND q.event=('booking-mail:' || o.id) WHERE o.ws=? AND o.agent=? AND o.booking=? AND o.generation=? ORDER BY o.created DESC LIMIT 20",(ws,agent,i,m['generation']))
     return {'active':bool(m['active']),'verified':bool(m['verified']),'email':local[:1]+'***@'+domain,'deliveries':jobs,'expires':m['expires']}
 
 def observe(c,m,b):
