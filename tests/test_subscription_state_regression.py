@@ -51,3 +51,54 @@ def test_cancel_preserves_access_until_period_end():
     assert after['cancel_at_end']==1
     assert after['period_end']==before['period_end']
     assert after['order_id']==before['order_id']
+
+
+def workspace_id(c, conn):
+    return store.one(conn,'SELECT ws FROM session WHERE token=?',
+                     (c.cookies.get('csai_session'),))['ws']
+
+
+def test_expiration_preserves_stored_settings_and_order():
+    c=owner()
+    current=order(c,'expire-preserve')
+    assert approve(c,current['id']).status_code==200
+    with store.db(True) as conn:
+        ws=workspace_id(c,conn)
+        conn.execute('UPDATE workspace SET enabled=1 WHERE id=?',(ws,))
+        before=store.one(conn,'SELECT plan,settings,enabled,credits FROM workspace WHERE id=?',(ws,))
+        conn.execute('UPDATE subscription SET period_end=? WHERE ws=?',(store.now(),ws))
+        w=store.getw(conn,ws)
+        assert w['plan']=='free' and w['enabled']==0 and not w['subscription_active']
+        assert store.usage_period(w)==store.month()
+        assert store.one(conn,'SELECT plan,settings,enabled,credits FROM workspace WHERE id=?',(ws,))==before
+        assert store.one(conn,'SELECT status FROM checkout_order WHERE id=?',(current['id'],))['status']=='paid'
+
+
+def test_future_period_and_unapproved_order_fail_closed():
+    c=owner()
+    current=order(c,'future-subscription')
+    assert approve(c,current['id']).status_code==200
+    with store.db(True) as conn:
+        ws=workspace_id(c,conn)
+        t=store.now()
+        conn.execute('UPDATE subscription SET period_start=?,period_end=? WHERE ws=?',(t+3600,t+7200,ws))
+        assert not store.getw(conn,ws)['subscription_active']
+        conn.execute('UPDATE subscription SET period_start=? WHERE ws=?',(t-3600,ws))
+        assert store.getw(conn,ws)['subscription_active']
+        conn.execute("UPDATE checkout_order SET status='refunded' WHERE id=?",(current['id'],))
+        w=store.getw(conn,ws)
+        assert w['plan']=='free' and not w['subscription_active']
+        assert store.usage_period(w)==store.month()
+
+
+def test_foreign_order_cannot_enable_subscription():
+    a,b=owner(),owner()
+    current=order(a,'owner-subscription')
+    other=order(b,'foreign-subscription')
+    assert approve(a,current['id']).status_code==200
+    assert approve(b,other['id']).status_code==200
+    with store.db(True) as conn:
+        ws=workspace_id(a,conn)
+        conn.execute('UPDATE subscription SET order_id=? WHERE ws=?',(other['id'],ws))
+        w=store.getw(conn,ws)
+        assert not w['subscription_active'] and w['plan']=='free'
