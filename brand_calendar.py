@@ -33,7 +33,7 @@ def view(b):
     from app import booking_view
     return booking_view(b)|{'agent':b['agent'],'sample':False}
 def public_config(c,w,profile):
-    if not profile or not w or not public_access(w) or not profile['enabled'] or trial(c,w) or 'calendar' not in entitlements(w):
+    if not profile or not w or not public_access(w) or not profile['enabled'] or trial(c,w) or not customer_booking_enabled(w):
         return None
     if one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(w['id'],profile['id'])):
         return None
@@ -208,6 +208,6 @@ def register(app,ident):
             elif action=='complete':
                 require(b['status']=='confirmed','확정 일정만 완료 가능',409);c.execute("UPDATE brand_booking SET status='completed' WHERE ws=? AND agent=? AND id=?",(ws,agent,i))
             elif action=='change':
-                require('change_booking' in entitlements(w) and b['status']=='confirmed','일정 변경 권한 또는 상태 오류',409);start,end=interval(s,body.get('start',''));require(available(c,ws,agent,start,end,s['buffer'],b['resource'],i),'일정 충돌',409);c.execute('UPDATE brand_booking SET start=?,end=? WHERE ws=? AND agent=? AND id=?',(start,end,ws,agent,i))
+                require(b['status']=='confirmed','확정 일정만 변경',409);start,end=interval(s,body.get('start',''));require(available(c,ws,agent,start,end,s['buffer'],b['resource'],i),'일정 충돌',409);c.execute('UPDATE brand_booking SET start=?,end=? WHERE ws=? AND agent=? AND id=?',(start,end,ws,agent,i))
             else:require(False,'업무 유형 오류',422)
             return view(one(c,'SELECT * FROM brand_booking WHERE ws=? AND agent=? AND id=?',(ws,agent,i)))

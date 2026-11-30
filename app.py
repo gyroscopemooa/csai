@@ -173,7 +173,8 @@ def settings(body:dict,ws=Depends(ident)):
         if 'modes' in body:
             for k,v in body['modes'].items():
                 if k in s['modes'] and v in ['auto','manual','off']:s['modes'][k]=v
-            if s['modes'].get('booking')=='auto':
+            if body['modes'].get('booking')=='auto':
+                require('auto_booking' in entitlements(w),'AI 예약 자동화 이용권 필요',403)
                 require(policies.status(c,ws)['automation_accepted'],'예약 자동 확정 위험 안내를 먼저 확인하세요.',403)
         if any(k in body for k in ['fields','open','close','duration','buffer','closed_days','blocked_times','payment_required','timezone','resources']):require('calendar' in entitlements(w))
         if 'resources' in body:
@@ -502,7 +503,7 @@ def chat(body:dict):
                 adds.add('calendar');s={**s,**{k:calendar_config[k] for k in ('timezone','open','close','duration','buffer','closed_days','fields','resources','payment_required')},'modes':dict(s['modes'],booking=calendar_config['booking_mode'])}
         quote_catalog=customer_ops.quote_catalog(c,ws,v.get('agent','')) if 'quote' in adds else []
         response_style=workflow_controls.response_style(c,ws,v.get('agent',''))
-        s={**s,'_response_style':response_style,'_commerce_products':commerce.chat_products(c,w,agent,msg)}
+        s={**s,'_booking_intake':bool(customer_booking_enabled(w) and (not agent or calendar_config)),'_response_style':response_style,'_commerce_products':commerce.chat_products(c,w,agent,msg)}
         payment_review=None
         # Customer statements are review triggers, never payment evidence.
         if 'calendar' in adds and s.get('payment_required') and v['kind']=='public' and re.search(r'(?:결제|입금|송금)\s*(?:을|를)?\s*(?:완료|했|하였)',msg) and not re.search(r'미결제|미입금|안\s*했|못\s*했|취소|환불',msg):
@@ -1033,7 +1034,7 @@ def form(token:str):
     with db() as c:
         v=visitor(c,token);w=getw(c,v['ws']);s=loads(w['settings']);
         if v.get('agent'):w,s=brand_calendar.customer_scope(c,v,allow_test=True)
-        else:require('calendar' in entitlements(w) and s['modes'].get('booking')!='off' and (v['kind']=='test' or w['enabled']))
+        else:require(customer_booking_enabled(w) and s['modes'].get('booking')!='off' and (v['kind']=='test' or w['enabled']),'AI 예약 자동화 이용권 필요',403)
         return {k:s[k] for k in ['fields','template_version','timezone','duration','open','close','payment_required']}|{'resources':s.get('resources',[{'id':'default','name':'기본 담당자'}])}
 @app.post('/api/booking/availability')
 def availability(body:dict):
@@ -1055,7 +1056,7 @@ def draft(body:dict):
     with db(True) as c:
         v=visitor(c,body.get('token',''))
         if v.get('agent'):return brand_calendar.customer_draft(c,v,body)
-        w=getw(c,v['ws']);s=loads(w['settings']);t=trial(c,w);require('calendar' in entitlements(w) and s['modes'].get('booking')!='off' and (v['kind']=='test' or w['enabled']));require(v['kind']=='public','관리자 테스트에서는 실제 예약을 생성하지 않습니다.',409)
+        w=getw(c,v['ws']);s=loads(w['settings']);t=trial(c,w);require(customer_booking_enabled(w) and s['modes'].get('booking')!='off' and (v['kind']=='test' or w['enabled']),'AI 예약 자동화 이용권 필요',403);require(v['kind']=='public','관리자 테스트에서는 실제 예약을 생성하지 않습니다.',409)
         if t:require(trial_bookings_remaining(c,w)>0,'초청 체험 예약 한도를 모두 사용했습니다.',402)
         require(body.get('version')==s['template_version'],'양식 변경됨. 다시 확인하세요.',409);data=validate_fields(s,body.get('payload',{}));resource=resource_id(s,body);a,b=interval(s,body.get('start',''));require(available(c,v['ws'],a,b,buffer=s['buffer'],resource=resource),'선택한 시간이 이미 예약되었습니다.',409);i=uid();t=uid();c.execute("UPDATE booking SET status='superseded' WHERE ws=? AND visitor=? AND status='draft'",(v['ws'],v['token']));c.execute('INSERT INTO booking VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(i,v['ws'],v['token'],a,b,resource,dump(data),s['template_version'],dump(s['fields']),'draft',0,0,t,now()));return booking_view(one(c,'SELECT * FROM booking WHERE id=?',(i,)),True)
 @app.post('/api/booking/{i}/confirm')
@@ -1063,7 +1064,7 @@ def confirm(i:str,body:dict):
     with db(True) as c:
         v=visitor(c,body.get('token',''))
         if v.get('agent'):return brand_calendar.customer_confirm(c,v,i,body)
-        w=getw(c,v['ws']);s=loads(w['settings']);b=one(c,'SELECT * FROM booking WHERE id=? AND ws=? AND visitor=?',(i,v['ws'],v['token']));require(b and secrets.compare_digest(b['token'],str(body.get('confirmation',''))),'예약 확인 권한 없음');require('calendar' in entitlements(w) and w['enabled'] and s['modes'].get('booking')!='off')
+        w=getw(c,v['ws']);s=loads(w['settings']);b=one(c,'SELECT * FROM booking WHERE id=? AND ws=? AND visitor=?',(i,v['ws'],v['token']));require(b and secrets.compare_digest(b['token'],str(body.get('confirmation',''))),'예약 확인 권한 없음');require(customer_booking_enabled(w) and w['enabled'] and s['modes'].get('booking')!='off','AI 예약 자동화 이용권 필요',403)
         require(b['status']!='superseded','이전 양식은 변경되었습니다. 최신 양식을 확인하세요.',409)
         if b['status']!='draft':return booking_view(b)
         if trial(c,w):require(trial_bookings_remaining(c,w)>0,'초청 체험 예약 한도를 모두 사용했습니다.',402)
@@ -1089,7 +1090,7 @@ def booking_admin(i:str,body:dict,ws=Depends(ident)):
         elif act=='cancel':require(b['status'] in ['confirmed','pending','pending_payment'],'취소 불가',409);c.execute('UPDATE booking SET status=\'cancelled\' WHERE id=?',(i,));ops.event(c,ws,'booking','관리자 예약 취소',i)
         elif act=='complete':require(b['status']=='confirmed','확정 일정만 완료 가능',409);c.execute('UPDATE booking SET status=\'completed\' WHERE id=?',(i,));ops.event(c,ws,'booking','예약 완료',i)
         elif act=='change':
-            require('change_booking' in entitlements(w));require(b['status']=='confirmed','확정 일정만 변경',409);a,z=interval(s,body.get('start',''));require(available(c,ws,a,z,i,s['buffer'],b['resource']),'일정 충돌',409);c.execute('UPDATE booking SET start=?,end=? WHERE id=?',(a,z,i));ops.event(c,ws,'booking','관리자 예약 변경',i)
+            require(b['status']=='confirmed','확정 일정만 변경',409);a,z=interval(s,body.get('start',''));require(available(c,ws,a,z,i,s['buffer'],b['resource']),'일정 충돌',409);c.execute('UPDATE booking SET start=?,end=? WHERE id=?',(a,z,i));ops.event(c,ws,'booking','관리자 예약 변경',i)
         else:fail(422,'업무 유형 오류')
         return booking_view(one(c,'SELECT * FROM booking WHERE id=?',(i,)))
 @app.get('/api/work')

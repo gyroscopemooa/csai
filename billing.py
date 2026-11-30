@@ -23,6 +23,9 @@ def normalize_addons(a):
         if inc<=covered:a.discard(p['id']);continue
         require(not inc&covered,'중복 포함된 패키지는 하나씩 선택하세요.',422);covered|=inc
     a-=covered
+    a.discard('calendar')
+    if 'auto_booking' in a|covered:a.discard('change_booking')
+    if 'external_booking' in a|covered:a.discard('google_calendar')
     if {'naver','kakao'}<=covered:a.discard('channels')
     elif 'channels' in a:
         require(not {'naver','kakao'}&covered,'채널 옵션이 패키지와 중복됩니다.',422);a-={'naver','kakao'}

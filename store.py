@@ -138,11 +138,18 @@ def usage_period(w):
 def entitlements(w):
     if is_operator(w): return set(ADD)
     if w.get('trial_active') and w['plan']=='free': return {'calendar','auto_booking','change_booking'}
-    a=set(loads(w['addons']))
+    a=set(loads(w['addons'])) if w['plan']!='free' else set()
     for i in list(a):
         if i in PACK:a.update(PACK[i]['includes'])
     if 'channels' in a:a.update(['naver','kakao'])
-    return a if w['plan']!='free' else set()
+    if 'auto_booking' in a:a.add('change_booking')
+    if 'external_booking' in a:a.add('google_calendar')
+    return a|{'calendar'}
+
+def customer_booking_enabled(w):
+    # Existing paid calendar-only customers retain their former request intake.
+    # New free calendar access is never a public booking-write permission.
+    return 'auto_booking' in entitlements(w) or (w['plan']!='free' and 'calendar' in loads(w['addons']))
 MAX_EXTRA_BRANDS=1000  # checkout safety ceiling, not a per-product single-brand restriction
 def brand_quantity(w):
     if 'extra_agent' not in entitlements(w):return 0

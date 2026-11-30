@@ -33,7 +33,7 @@ const CSAISetup=(()=>{
   preview:['실제 고객처럼 질문해 상담원의 답변을 확인할 수 있습니다. 무료 제공량 이후에는 상담량이 차감됩니다.','상담 테스트','test'],
   test:['답변이 마음에 들지 않으면 교육 화면에서 수정해 주세요.','교육 수정','education'],
   calendar:['예약이 많은 사업이라면 일정표와 자동 예약을 구성할 수 있습니다.','자동 예약 알아보기','auto_booking'],
-  fields:['예약 접수에 필요한 항목을 정리해 보세요.','일정표 알아보기','calendar'],
+  fields:['예약 접수에 필요한 항목을 정리해 보세요. 기본 일정 양식은 무료입니다.','자동 예약 알아보기','auto_booking'],
   'booking-settings':['예약 확인을 자동화하고 싶으신가요? 실제 자동 확정은 권한과 위험 안내 동의가 필요합니다.','자동 예약 알아보기','auto_booking'],
   customers:['상담을 고객·업무 기록으로 남기고 관리할 수 있습니다.','고객 CRM 알아보기','crm'],
   channels:['홈페이지에 상담창을 설치하면 고객이 별도 앱 없이 상담할 수 있습니다.','홈페이지 위젯 알아보기','widget'],
@@ -46,8 +46,8 @@ const CSAISetup=(()=>{
   pricing:['필요한 기능만 선택하세요. 구독 구성표에서 예상 요금과 더 저렴한 패키지를 확인할 수 있습니다.','구독 구성표 열기','receipt'],
   orders:['주문과 구독 내역을 확인할 수 있습니다. 실제 결제 연동 여부는 결제 화면을 기준으로 확인하세요.','구독 구성표 열기','receipt']
  };
- const routes={widget:'channels',naver:'channels',kakao:'channels',channels:'channels',multilingual:'settings',extra_agent:'agents',design:'settings',unbrand:'settings',custom_url:'settings',domain:'channels',calendar:'calendar',auto_booking:'booking-settings',change_booking:'calendar',google_calendar:'channels',booking_alert:'alerts',crm:'customers',quote:'customers',tasks:'customers',leads:'customers',complaints:'customers',stats:'customers',export:'customers',retention:'inbox',external_api:'developer',custom_integration:'developer',push:'alerts',email:'alerts',unknown_alert:'alerts',new_alert:'alerts',report:'alerts'};
- const descriptions={calendar:'일정표에서 예약을 확인하고 수동으로 관리합니다.',auto_booking:'고객에게 예약 가능 시간을 안내하고 설정에 따라 접수 또는 확정합니다.',widget:'기존 홈페이지 안에 상담창을 설치합니다.',crm:'고객 문의와 업무 기록을 정리합니다.',extra_agent:'별도 상담 링크와 교육 지식을 가진 상담원을 구성합니다.',design:'채팅 테마와 색상 등 상담창 외형을 설정합니다.',new_alert:'신규 상담이 들어왔을 때 알림을 받습니다.',external_api:'구매한 기능을 서버 API로 호출합니다.'};
+ const routes={widget:'channels',naver:'channels',kakao:'channels',channels:'channels',multilingual:'settings',extra_agent:'agents',design:'settings',unbrand:'settings',custom_url:'settings',domain:'channels',calendar:'calendar',auto_booking:'booking-settings',change_booking:'calendar',google_calendar:'channels',external_booking:'channels',booking_alert:'alerts',crm:'customers',quote:'customers',tasks:'customers',leads:'customers',complaints:'customers',stats:'customers',export:'customers',retention:'inbox',external_api:'developer',custom_integration:'developer',push:'alerts',email:'alerts',unknown_alert:'alerts',new_alert:'alerts',report:'alerts'};
+ const descriptions={calendar:'무료 일정표에서 직접 등록하고 관리합니다.',auto_booking:'고객 상담 기반 예약 접수·등록·확정 및 변경·취소를 제공합니다.',external_booking:'예약 이메일·외부 API 자동 연동은 준비 중이며 구글 캘린더 기능은 실계정 검증이 필요합니다.',widget:'기존 홈페이지 안에 상담창을 설치합니다.',crm:'고객 문의와 업무 기록을 정리합니다.',extra_agent:'별도 상담 링크와 교육 지식을 가진 상담원을 구성합니다.',design:'채팅 테마와 색상 등 상담창 외형을 설정합니다.',new_alert:'신규 상담이 들어왔을 때 알림을 받습니다.',external_api:'구매한 기능을 서버 API로 호출합니다.'};
  let state=null,verified=null,pendingKey='',failedKey='',serial=0;
  const storageKey=()=> 'csai-setup-v1:'+me.slug;
  const all=()=>index(cfg.catalog);
