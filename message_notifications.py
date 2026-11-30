@@ -12,7 +12,7 @@ from fastapi import Depends,Request
 from app import app,ident,require,require_operator,limit
 from store import *
 
-EVENTS={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','new':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','report':'report'}
+EVENTS={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','new':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','external_booking_review':'external_booking','report':'report'}
 KINDS=('SMS','알림톡')
 BODY='[CS AI] 새 업무 알림이 있습니다. 관리자 페이지에서 확인해 주세요.'
 def init():
@@ -111,7 +111,7 @@ def dispatch(ws):
         rights=entitlements(w)
         available=balance(c,ws,conf['kind'])
         if available<=0:return 0
-        pending=rows(c,"SELECT e.* FROM event_log e LEFT JOIN message_notify_delivery d ON d.ws=e.ws AND d.event=e.id AND d.kind=? WHERE e.ws=? AND e.seen=0 AND e.created>=? AND d.id IS NULL ORDER BY e.created LIMIT 100",(conf['kind'],ws,max(conf['updated'],now()-86400)))
+        pending=rows(c,"SELECT e.* FROM event_log e LEFT JOIN message_notify_delivery d ON d.ws=e.ws AND d.event=e.id AND d.kind=? WHERE e.ws=? AND e.seen=0 AND e.created>=? AND d.id IS NULL AND NOT EXISTS (SELECT 1 FROM demo_sample_entity sample WHERE sample.ws=e.ws AND sample.kind='event' AND sample.id=e.id) ORDER BY e.created LIMIT 100",(conf['kind'],ws,max(conf['updated'],now()-86400)))
         chosen=[x for x in pending if EVENTS.get(x['kind']) in rights][:min(5,available)]
         jobs=[]
         for event in chosen:
@@ -122,8 +122,8 @@ def dispatch(ws):
     for row in jobs:
         with db() as c:
             latest=one(c,'SELECT * FROM message_notify_config WHERE ws=? AND enabled=1',(ws,));w=getw(c,ws)
-            event=one(c,'SELECT kind FROM event_log WHERE id=? AND ws=?',(row['event'],ws))
-            valid=bool(latest and latest['phone']==conf['phone'] and latest['kind']==conf['kind'] and latest['updated']==conf['updated'] and w and public_access(w) and event and EVENTS.get(event['kind']) in entitlements(w) and (DEMO or latest['verified']))
+            event=one(c,'SELECT kind,seen FROM event_log WHERE id=? AND ws=? AND NOT EXISTS (SELECT 1 FROM demo_sample_entity sample WHERE sample.ws=event_log.ws AND sample.kind='event' AND sample.id=event_log.id)',(row['event'],ws))
+            valid=bool(latest and latest['phone']==conf['phone'] and latest['kind']==conf['kind'] and latest['updated']==conf['updated'] and w and public_access(w) and event and not event['seen'] and EVENTS.get(event['kind']) in entitlements(w) and (DEMO or latest['verified']))
         state,pid=send(row,conf) if valid else ('rejected','')
         complete(row,state,pid)
     return len(jobs)
