@@ -1947,7 +1947,7 @@ button.inbox-entry:focus-visible { outline:2px solid var(--ds-accent, #3182f6); 
 .center-chat-head .center-avatar::after{content:"";position:absolute;bottom:8px;left:50%;width:17px;height:10px;transform:translateX(-50%);border:1.6px solid currentColor;border-radius:9px 9px 3px 3px;box-sizing:border-box}
 @media(max-width:800px){
  .center-workspace .center-chat-head .center-back{display:grid;place-items:center;flex:0 0 40px;width:40px;min-width:40px;height:40px;min-height:40px;padding:0;margin:0;border:1px solid #e4e9ef;border-radius:10px;background:#f5f7fa;color:#34475b;box-shadow:none;font-size:0}
- .center-workspace .center-chat-head .center-back::before{content:"";width:10px;height:10px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateX(2px) rotate(45deg);box-sizing:border-box}
+ .center-workspace .center-chat-head .center-back .workspace-control-icon{display:block;width:22px;height:22px;flex:none}
  .center-workspace .center-chat-head .center-back:active{background:#e7edf5}
  .center-workspace .center-chat-head .center-back:focus-visible{outline:2px solid #236fde;outline-offset:2px}
 }
@@ -1976,3 +1976,8 @@ button.inbox-entry:focus-visible { outline:2px solid var(--ds-accent, #3182f6); 
  .profile-edit-photo #profile-current-photo .chat-profile-photo{width:52px;height:52px}
  .profile-edit-photo .ui-file-details>.ui-button,.profile-edit-photo>.ui-button{padding-inline:6px}
 }
+
+
+/* Keep the observation state visible without enabling manual replies. */
+.center-observe-note{color:var(--ds-muted,#6b7684);font-size:12px;line-height:1.5;padding:2px 0 4px;overflow-wrap:anywhere}
+.center-chat-pane.inbox-detail-card .center-messages.sample-chat-surface{background:#f5f7fa!important}
