@@ -1762,26 +1762,45 @@ const salesBookingPlatforms=[
   ['자체 홈페이지','PG 거래 조회 · 웹훅 · 이메일','PG API','api',''],
   ['토스페이먼츠','결제 조회 · 웹훅','PG API','api','https://docs.tosspayments.com/'],
   ['네이버 예약','예약 파트너사 연동 검토 · 이메일','제휴 API 검토','partner','https://help.naver.com/service/11712/contents/7587'],
-  ['클룩 (Klook)','공급사 예약 연동 검토 · 이메일','제휴 API','partner','https://www.klook.com/partner/'],
-  ['GetYourGuide','공급사 예약 시스템 연동 · 이메일','제휴 API','partner','https://integrator.getyourguide.com/documentation/overview'],
-  ['Viator','공급사 예약 시스템 연동 · 이메일','제휴 API','partner','https://docs.viator.com/supplier-api/technical/index.html'],
-  ['Booking.com','숙박 예약 연결 파트너 · 이메일','제휴 API','partner','https://developers.booking.com/connectivity/docs'],
-  ['Expedia','숙박 예약 연결 파트너 · 이메일','제휴 API','partner','https://developers.expediagroup.com/docs/products/lodging-connectivity'],
+  ['클룩 (Klook)','공급사 예약 연동 검토 · 이메일','제휴 API','tour','https://www.klook.com/partner/'],
+  ['GetYourGuide','공급사 예약 시스템 연동 · 이메일','제휴 API','tour','https://integrator.getyourguide.com/documentation/overview'],
+  ['Viator','공급사 예약 시스템 연동 · 이메일','제휴 API','tour','https://docs.viator.com/supplier-api/technical/index.html'],
+  ['Booking.com','숙박 예약 연결 파트너 · 이메일','제휴 API','hotel','https://developers.booking.com/connectivity/docs'],
+  ['Expedia','숙박 예약 연결 파트너 · 이메일','제휴 API','hotel','https://developers.expediagroup.com/docs/products/lodging-connectivity'],
+  ["Calendly","상담·미팅 예약 조회 · 웹훅","예약 API","schedule","https://developer.calendly.com/docs/"],
+  ["Acuity Scheduling","개인·업체 예약 목록 조회","예약 API","schedule","https://developers.acuityscheduling.com/reference/get-appointments"],
+  ["SimplyBook.me","서비스 예약 데이터 조회","예약 API","schedule","https://simplybook.me/en/api/developer-api/tab"],
+  ["Square Appointments","사업자 서비스 예약 조회","예약 API","schedule","https://developer.squareup.com/reference/square/bookings-api"],
+  ["Wix Bookings","사이트 예약 조회","예약 API","schedule","https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-reader-v2/query-extended-bookings"],
+  ["Bókun","체험 예약 상태 · 웹훅","예약 API","tour","https://docs.bokun.io/en/articles/320-webhooks"],
+  ["Rezdy","공급사 예약 조회","예약 API","tour","https://developers.rezdy.com/rezdyapi/index-supplier.html"],
+  ["Checkfront","사업자 예약 조회","예약 API","tour","https://api.checkfront.com/ref/booking.html"],
+  ["FareHarbor","체험·투어 예약 조회 · 인증 필요","제휴 API","tour","https://developer.fareharbor.com/api/external/v1/"],
+  ["Agoda","숙소 예약 수신 · 연결 파트너 필요","제휴 API","hotel","https://developer.agoda.com/supply/docs/introduction"],
+  ["Trip.com","숙박 연결 파트너 연동","제휴 API","hotel","https://connect.trip.com/"],
+  ["ONDA (온다)","숙박 예약 수신 · 공급·판매 파트너","제휴 API","hotel","https://developers.onda.me/docs/"],
+  ["Cloudbeds","숙박 PMS 예약 조회","예약 API","hotel","https://developers.cloudbeds.com/reference/get_getreservations-2"],
+  ["Hotelbeds (HBX)","계약 범위 내 예약 조회 · 변경","제휴 API","hotel","https://developer.hotelbeds.com/documentation/bundle/booking-api/"],
+  ["OpenTable","식당 예약 연동 · 파트너 승인 필요","제휴 API","restaurant","https://docs.opentable.com/"],
+  ["SevenRooms","식당 예약 연결 · 파트너 권한 필요","제휴 API","restaurant","https://sevenrooms.com/platform/integrations-apis/"],
+  ["TableCheck","식당 예약 연동 · 이용 범위 확인","제휴 API","restaurant","https://tablecheck.atlassian.net/wiki/spaces/API/pages/48595292"],
+  ["Google 예약 (Actions Center)","자체 예약 시스템과 Google 검색·지도 연결","제휴 API · 별도 검토","restaurant","https://developers.google.com/actions-center"],
+  ["Eventbrite","이벤트 주문·참가자 조회","주문 API","event","https://www.eventbrite.com/platform/new/api"],
   ['마이리얼트립','예약 확인 이메일 · 지원 상품 캘린더','이메일 우선','email',''],
   ['야놀자','예약 확인 이메일 · 제휴 가능 여부 별도 검토','이메일 우선','email',''],
   ['여기어때','예약 확인 이메일 · 제휴 가능 여부 별도 검토','이메일 우선','email',''],
   ['캐치테이블','예약 확인 이메일 제공 여부 확인','이메일 우선','email',''],
   ['에어비앤비','예약 확인 이메일 · 승인된 소프트웨어 연결 별도 검토','이메일 우선','email',''],
-  ['기타 판매·예약 플랫폼','예약·결제 확인 이메일 · 수동 확인','이메일 우선','email','']
+  ['기타 판매·예약 플랫폼 (공통 이메일)','예약·결제 확인 이메일 · 발신처별 검증 · 수동 확인','이메일 우선','email','']
 ];
 function salesBookingChannels(){
-  const groups=[['api','주문·결제 API'],['partner','예약 플랫폼 제휴 API'],['email','예약 확인 이메일']];
+  const groups=[['partner','국내 대표 예약'],['schedule','상담·서비스 예약 API'],['tour','여행·체험 예약 API'],['hotel','숙박 예약 API'],['restaurant','식당·예약 유통 API'],['event','행사·티켓 API'],['api','주문·결제 API'],['email','예약 확인 이메일']];
   const lists=groups.map(([key,title])=>'<section class="ui-section"><h3>'+e(title)+'</h3><div class="channel-list">'+salesBookingPlatforms.map((p,i)=>p[3]!==key?'':'<div class="channel-item"><span class="channel-icon" aria-hidden="true">'+uiIcon(key==='email'?'mail':'plug')+'</span><div class="channel-info"><strong>'+e(p[0])+'</strong><span>'+e(p[1])+'</span><small>'+e(p[2])+' · '+(key==='email'?'수신 연동 준비 중':'연동 준비 중')+'</small></div><button type="button" class="channel-action" onclick="salesBookingGuide('+i+')">상세 안내</button></div>').join('')+'</div></section>').join('');
-  return '<section class="channel-panel"><h2>판매·예약 채널 연동</h2><p class="channel-intro">대표 판매·예약 플랫폼을 미리 제공합니다. API를 사용할 수 있는 채널은 API를 우선 검토하고, 권한을 얻을 수 없거나 API가 없는 채널은 예약·결제 확인 이메일을 우선 사용합니다.</p><p class="channel-intro">현재 자동 검증은 준비 중이며 일정표에서 실제 결제·예약 내역을 확인한 후 수동 승인할 수 있습니다. API 제공 여부와 CS AI 연결 완료 여부는 별개입니다.</p>'+lists+actionGroup({keepSize:true},btn('예약 설정',"go('booking-settings')"),btn('일정표 보기',"go('calendar')"))+'</section>';
+  return '<section class="channel-panel"><h2>판매·예약 채널 연동</h2><p class="channel-intro">대표 판매·예약 플랫폼을 미리 제공합니다. API를 사용할 수 있는 채널은 API를 우선 검토하고, 권한을 얻을 수 없거나 API가 없는 채널은 예약·결제 확인 이메일을 우선 사용합니다.</p><p class="channel-intro">현재 자동 검증은 준비 중이며 일정표에서 실제 결제·예약 내역을 확인한 후 수동 승인할 수 있습니다. API 제공 여부와 CS AI 연결 완료 여부는 별개입니다. 예약 상태와 실제 결제 상태는 각각 확인해야 하며, 제휴 권한이나 예약 데이터 조회 범위가 제한되는 채널은 이메일·수동 확인을 사용합니다.</p>'+lists+actionGroup({keepSize:true},btn('예약 설정',"go('booking-settings')"),btn('일정표 보기',"go('calendar')"))+'</section>';
 }
 function salesBookingGuide(i){
   const p=salesBookingPlatforms[i];if(!p)return;
-  const method=p[3]==='email'?'플랫폼이 사업주에게 보내는 예약·결제 확인 이메일을 수신하는 방식입니다. 실제 이메일 제공 여부와 발신처·예약번호·결제 상태를 확인해야 합니다.':p[3]==='partner'?'플랫폼의 제휴 승인 및 권한이 필요합니다. 권한을 얻기 전에는 확인 이메일 또는 수동 확인을 사용합니다.':'공식 주문·결제 API의 이용 자격 및 인증이 필요합니다. 연결이 불가능하면 확인 이메일 또는 수동 확인을 사용합니다.';
+  const method=p[3]==='email'?'플랫폼이 사업주에게 보내는 예약·결제 확인 이메일을 수신하는 방식입니다. 실제 이메일 제공 여부와 발신처·예약번호·결제 상태를 확인해야 합니다.':p[2].includes('제휴')?'플랫폼의 제휴 승인 및 권한이 필요합니다. 권한을 얻기 전에는 확인 이메일 또는 수동 확인을 사용합니다.':'공식 예약·주문·결제 API의 이용 자격 및 인증이 필요합니다. 연결이 불가능하면 확인 이메일 또는 수동 확인을 사용합니다.';
   modal(p[0]+' 연동 안내', '<p>예정 연동 방법: '+e(p[1])+'</p><p>'+e(method)+'</p>'+(p[4]?'<p><a href="'+e(p[4])+'" target="_blank" rel="noopener noreferrer">공식 연동 안내</a></p>':'')+'<p>자동 검증은 아직 연결되지 않았습니다. 고객 발언이나 캘린더 일정만으로 결제를 확정하지 않습니다. 이메일 수신도 실제 발신처와 예약번호, 결제 상태 등을 검증하기 전에는 확정 근거가 아닙니다.</p><p>향후 복수 연결은 동일 예약번호로 중복을 방지합니다. 현재는 실제 내역을 확인한 뒤 일정표에서 수동 승인하세요.</p>'+btn('기존 예약 설정 열기',"$('.modal').remove();go('booking-settings')",'primary'));
 }
 const assistNames={web:'홈페이지 위젯',naver:'네이버 톡톡',kakao:'카카오 AI 챗봇'};
