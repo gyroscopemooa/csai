@@ -446,3 +446,21 @@
  .layout .app-sidebar.open{overflow-y:auto;overscroll-behavior:contain}
  .layout .app-sidebar .sidebar-brand{flex-shrink:0}
 }
+
+/* Mobile menu: keep floating setup controls out of the navigation and reserve the quick bar. */
+@media(max-width:700px){
+ .layout>.app-sidebar.open{
+  box-sizing:border-box;
+  max-height:calc(100dvh - var(--mobile-nav-height,calc(60px + env(safe-area-inset-bottom))) - 8px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding-bottom:12px;
+ }
+ .layout>.app-sidebar.open>nav{
+  flex:none;
+  max-height:none;
+  overflow:visible;
+ }
+ .layout>.app-sidebar.open>.sidebar-bottom{flex:none}
+ .layout>.app-sidebar.open~main .setup-dock{display:none}
+}
