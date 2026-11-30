@@ -503,11 +503,24 @@ def chat(body:dict):
         quote_catalog=customer_ops.quote_catalog(c,ws,v.get('agent','')) if 'quote' in adds else []
         response_style=workflow_controls.response_style(c,ws,v.get('agent',''))
         s={**s,'_response_style':response_style,'_commerce_products':commerce.chat_products(c,w,agent,msg)}
+        payment_review=None
+        # Customer statements are review triggers, never payment evidence.
+        if 'calendar' in adds and s.get('payment_required') and v['kind']=='public' and re.search(r'(?:결제|입금|송금)\s*(?:을|를)?\s*(?:완료|했|하였)',msg) and not re.search(r'미결제|미입금|안\s*했|못\s*했|취소|환불',msg):
+            if v.get('agent'):
+                candidates=rows(c,"SELECT b.id FROM brand_booking b JOIN brand_booking_customer x ON x.ws=b.ws AND x.agent=b.agent AND x.booking=b.id WHERE b.ws=? AND b.agent=? AND x.visitor=? AND b.customer_ok=1 AND b.status='pending_payment'",(ws,v['agent'],token))
+            else:
+                candidates=rows(c,"SELECT id FROM booking WHERE ws=? AND visitor=? AND customer_ok=1 AND status='pending_payment'",(ws,token))
+            matches=[b for b in candidates if b['id'] in msg]
+            if len(matches)==1 or len(candidates)==1:
+                payment_review=(matches or candidates)[0]['id']
         # Publish the inbound message before waiting for the model.
         c.execute('INSERT INTO message VALUES(?,?,?,?,?,?)',(live_chat_message_id(key),ws,tid,'user',msg,now()))
         if v['kind']!='test' and not one(c,"SELECT id FROM event_log WHERE ws=? AND kind='new' AND ref=?",(ws,tid)):
             ops.event(c,ws,'new','신규 고객 상담',tid)
-    try:r=ai.answer(msg,history,s,faq,published,adds,loads(t.get('booking_context','{}')),quote_catalog)
+    try:
+        if payment_review:
+            r={'reply':'결제 완료 말씀을 접수했습니다. 현재 예약은 결제 확인 대기 상태입니다. 실제 결제 내역이 확인되어야 예약이 확정됩니다.','unknown':False,'bookingData':loads(t.get('booking_context','{}'))}
+        else:r=ai.answer(msg,history,s,faq,published,adds,loads(t.get('booking_context','{}')),quote_catalog)
     except Exception as e:
         replay=abort_chat_request(key,p,kind)
         if replay is not None:return replay
@@ -550,6 +563,8 @@ def chat(body:dict):
                     ops.event(c,ws,'handoff','사장님 확인 요청',tid)
             answer_id=uid();c.execute('INSERT INTO message VALUES(?,?,?,?,?,?)',(answer_id,ws,tid,'assistant',r['reply'],now()))
             if context:c.execute('INSERT INTO answer_context VALUES(?,?,?,?)',(ws,answer_id,v.get('agent',''),dump(context)))
+            if payment_review and not one(c,"SELECT id FROM event_log WHERE ws=? AND kind='booking' AND ref=? AND title=? AND created>?",(ws,payment_review,'고객 결제 완료 주장 · 실제 결제 확인 필요',now()-300)):
+                ops.event(c,ws,'booking','고객 결제 완료 주장 · 실제 결제 확인 필요',payment_review)
             if v['kind']!='test':customer_ops.capture_lead(c,ws,tid,msg,r)
             if v['kind']=='public' and 'quote' in adds:customer_ops.capture_quote_suggestion(c,ws,tid,msg,r)
             if r.get('unknown'):
@@ -1064,13 +1079,13 @@ def manual_booking(body:dict,ws=Depends(ident)):
     with db(True) as c:
         w=getw(c,ws);s=loads(w['settings']);require('calendar' in entitlements(w));
         if trial(c,w):require(trial_bookings_remaining(c,w)>0,'초청 체험 예약 한도를 모두 사용했습니다.',402)
-        data=validate_fields(s,body.get('payload',{}));resource=resource_id(s,body);a,b=interval(s,body.get('start',''));require(available(c,ws,a,b,buffer=s['buffer'],resource=resource),'예약 시간이 겹칩니다.',409);i=uid();paid=bool(body.get('paid',False));status='pending_payment' if s['payment_required'] and not paid else 'confirmed';c.execute('INSERT INTO booking VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(i,ws,'staff',a,b,resource,dump(data),s['template_version'],dump(s['fields']),status,1,int(paid),uid(),now()));ops.event(c,ws,'booking','관리자 예약 등록',i);return booking_view(one(c,'SELECT * FROM booking WHERE id=?',(i,)))
+        data=validate_fields(s,body.get('payload',{}));resource=resource_id(s,body);a,b=interval(s,body.get('start',''));require(available(c,ws,a,b,buffer=s['buffer'],resource=resource),'예약 시간이 겹칩니다.',409);i=uid();paid=body.get('paid') is True;status='pending_payment' if s['payment_required'] and not paid else 'confirmed';c.execute('INSERT INTO booking VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(i,ws,'staff',a,b,resource,dump(data),s['template_version'],dump(s['fields']),status,1,int(paid),uid(),now()));ops.event(c,ws,'booking','관리자 예약 등록',i);return booking_view(one(c,'SELECT * FROM booking WHERE id=?',(i,)))
 @app.post('/api/bookings/{i}')
 def booking_admin(i:str,body:dict,ws=Depends(ident)):
     with db(True) as c:
         w=getw(c,ws);s=loads(w['settings']);require('calendar' in entitlements(w));b=one(c,'SELECT * FROM booking WHERE id=? AND ws=?',(i,ws));require(b,'일정 없음',404);require(not one(c,"SELECT id FROM demo_sample_entity WHERE ws=? AND kind='booking' AND id=?",(ws,i)),'샘플 일정은 변경할 수 없습니다.',409);act=body.get('action')
         if act=='approve':
-            require(b['status'] in ['pending','pending_payment'] and b['customer_ok'],'확정할 수 없는 일정',409);require(b['version']==s['template_version'],'양식 또는 정책 변경. 신규 예약 요청 필요.',409);paid=bool(b['paid'] or body.get('paid'));require(not s['payment_required'] or paid,'결제 확인 필요',409);require(available(c,ws,b['start'],b['end'],i,s['buffer'],b['resource']) and datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'예약 시간 충돌 또는 만료',409);c.execute('UPDATE booking SET paid=?,status=\'confirmed\' WHERE id=?',(int(paid),i));ops.event(c,ws,'booking','예약 확정',i)
+            require(b['status'] in ['pending','pending_payment'] and b['customer_ok'],'확정할 수 없는 일정',409);require(b['version']==s['template_version'],'양식 또는 정책 변경. 신규 예약 요청 필요.',409);paid=bool(b['paid'] or body.get('paid') is True);require(not s['payment_required'] or paid,'결제 확인 필요',409);require(available(c,ws,b['start'],b['end'],i,s['buffer'],b['resource']) and datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'예약 시간 충돌 또는 만료',409);c.execute('UPDATE booking SET paid=?,status=\'confirmed\' WHERE id=?',(int(paid),i));ops.event(c,ws,'booking','예약 확정',i)
         elif act=='cancel':require(b['status'] in ['confirmed','pending','pending_payment'],'취소 불가',409);c.execute('UPDATE booking SET status=\'cancelled\' WHERE id=?',(i,));ops.event(c,ws,'booking','관리자 예약 취소',i)
         elif act=='complete':require(b['status']=='confirmed','확정 일정만 완료 가능',409);c.execute('UPDATE booking SET status=\'completed\' WHERE id=?',(i,));ops.event(c,ws,'booking','예약 완료',i)
         elif act=='change':
