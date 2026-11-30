@@ -24,8 +24,11 @@ def init():
         CREATE TABLE IF NOT EXISTS booking_alert_channel_templates(ws TEXT NOT NULL,agent TEXT NOT NULL,channel TEXT NOT NULL,templates TEXT NOT NULL,PRIMARY KEY(ws,agent,channel));
         CREATE TABLE IF NOT EXISTS booking_alert_brand_defaults(ws TEXT NOT NULL,agent TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,templates TEXT NOT NULL,PRIMARY KEY(ws,agent));
         CREATE INDEX IF NOT EXISTS booking_mail_history ON booking_mail_outbox(ws,created);
+        CREATE INDEX IF NOT EXISTS booking_mail_scope_queue ON booking_mail_outbox(ws,state,retry_after,created);
+        CREATE INDEX IF NOT EXISTS booking_mail_scope_history ON booking_mail_outbox(ws,agent,booking,generation,created);
         CREATE TABLE IF NOT EXISTS booking_alert_policy(ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,PRIMARY KEY(ws,agent,booking));
         CREATE INDEX IF NOT EXISTS booking_mail_contact_scan ON booking_mail_contact(active,verified,checked);
+        CREATE INDEX IF NOT EXISTS booking_mail_contact_scope_scan ON booking_mail_contact(ws,active,verified,checked);
         """)
 init()
 
@@ -80,8 +83,8 @@ def can_send():
 def has_right(w):
     return bool(w and 'email' in entitlements(w) and loads(w['settings'])['modes'].get('email')!='off')
 
-def get_booking(c,ws,agent,i):
-    w=getw(c,ws)
+def get_booking(c,ws,agent,i,w=None):
+    if w is None:w=getw(c,ws)
     if not w:return None,None
     if agent:
         from brand_calendar import config
@@ -215,7 +218,7 @@ def register(app,ident):
             if can_preview and one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name='booking_message_preview'"):
                 parts.append("SELECT agent,booking,channel,kind,state,created FROM booking_message_preview WHERE ws=? AND created>=?")
                 args.extend((ws,cutoff))
-            if not parts:return {'counts':[],'records':[],'days':days}
+            if not parts:return {'counts':[],'records':[],'days':days,'truncated':False}
             # Historical entries stay workspace-scoped; never expose contacts, tokens or message bodies.
             base=" FROM ("+" UNION ALL ".join(parts)+") history WHERE 1=1"
             if agent!='all':base+=" AND agent=?";args.append(agent)
@@ -223,7 +226,7 @@ def register(app,ident):
             if state=='attention':base+=" AND state IN ('failed','rejected','uncertain')"
             elif state!='all':base+=" AND state=?";args.append(state)
             limit=5000 if export else 100
-            records=rows(c,"SELECT agent,booking,channel,kind,state,created"+base+" ORDER BY created DESC LIMIT ?",(*args,limit+1))
+            records=rows(c,"SELECT agent,booking,channel,kind,state,created"+base+" ORDER BY created DESC,channel,booking,kind,state LIMIT ?",(*args,limit+1))
             return {'counts':counts,'records':records[:limit],'days':days,'truncated':len(records)>limit}
     @app.get('/api/booking-alert-defaults')
     def get_defaults(agent:str='',ws=Depends(ident)):
@@ -407,7 +410,7 @@ def tick(only_ws=None):
             fresh=one(c,'SELECT * FROM booking_mail_outbox WHERE id=?',(job['id'],))
             if not fresh or fresh['state']!='queued':continue
             m=contact(c,job['ws'],job['agent'],job['booking'])
-            b,s=get_booking(c,job['ws'],job['agent'],job['booking']);w=getw(c,job['ws'])
+            w=getw(c,job['ws']);b,s=get_booking(c,job['ws'],job['agent'],job['booking'],w=w)
             policy=alert_policy(c,job['ws'],job['agent'],job['booking'])
             if job['kind']=='reminder' and m and m['active'] and m['verified'] and m['generation']==job['generation'] and b and b['status']=='confirmed' and b['start']==job['start_snapshot'] and 'reminder' in policy['events']:
                 due=int(datetime.fromisoformat(b['start']).timestamp())-policy['hours']*3600
@@ -425,8 +428,8 @@ def tick(only_ws=None):
             try:
                 with db() as c:
                     latest=contact(c,job['ws'],job['agent'],job['booking'])
-                    b,_=get_booking(c,job['ws'],job['agent'],job['booking'])
-                    permitted=can_send() and has_right(getw(c,job['ws'])) and eligible(latest,b,job,alert_policy(c,job['ws'],job['agent'],job['booking']))
+                    w=getw(c,job['ws']);b,_=get_booking(c,job['ws'],job['agent'],job['booking'],w=w)
+                    permitted=can_send() and has_right(w) and eligible(latest,b,job,alert_policy(c,job['ws'],job['agent'],job['booking']))
                 if permitted:
                     response=httpx.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Idempotency-Key':'csai-booking-'+job['id']},json={'from':notifications.official_from(),'to':[m['email']],'subject':subject,'text':body},timeout=15,follow_redirects=False)
                     state=response_state(response)
