@@ -10,6 +10,9 @@ def init():
         c.executescript("""
         CREATE TABLE IF NOT EXISTS booking_message_contact(ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,channel TEXT NOT NULL,phone TEXT NOT NULL,generation TEXT NOT NULL,active INTEGER NOT NULL,verified INTEGER NOT NULL,last_status TEXT NOT NULL,last_start TEXT NOT NULL,revision INTEGER NOT NULL,reminded_start TEXT NOT NULL,PRIMARY KEY(ws,agent,booking,channel));
         CREATE TABLE IF NOT EXISTS booking_message_preview(id TEXT PRIMARY KEY,ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,channel TEXT NOT NULL,generation TEXT NOT NULL,event_key TEXT NOT NULL,kind TEXT NOT NULL,status_snapshot TEXT NOT NULL,start_snapshot TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(ws,agent,booking,channel,generation,event_key));
+        CREATE INDEX IF NOT EXISTS booking_message_preview_queue ON booking_message_preview(ws,state,created);
+        CREATE INDEX IF NOT EXISTS booking_message_preview_history ON booking_message_preview(ws,created);
+        CREATE INDEX IF NOT EXISTS booking_message_contact_active ON booking_message_contact(ws,active,verified);
         """)
 init()
 
@@ -45,12 +48,19 @@ def observe(c,m,b):
 
 def preview(c,ws):
     count=0
+    w=getw(c,ws)
+    if not allowed(c,w):return 0
+    bookings={}
+    def booking(agent,i):
+        key=(agent,i)
+        if key not in bookings:bookings[key]=mail.get_booking(c,ws,agent,i,w=w)[0]
+        return bookings[key]
     for m in rows(c,'SELECT * FROM booking_message_contact WHERE ws=? AND active=1 AND verified=1',(ws,)):
-        b,_=mail.get_booking(c,ws,m['agent'],m['booking'])
+        b=booking(m['agent'],m['booking'])
         observe(c,m,b)
     for job in rows(c,"SELECT * FROM booking_message_preview WHERE ws=? AND state='queued' ORDER BY created LIMIT 30",(ws,)):
         m=contact(c,ws,job['agent'],job['booking'],job['channel'])
-        b,_=mail.get_booking(c,ws,job['agent'],job['booking'])
+        b=booking(job['agent'],job['booking'])
         policy=mail.alert_policy(c,job['ws'],job['agent'],job['booking'])
         if job['kind']=='reminder' and m and m['active'] and m['verified'] and m['generation']==job['generation'] and b and b['status']=='confirmed' and b['start']==job['start_snapshot'] and 'reminder' in policy['events'] and datetime.fromisoformat(b['start']).timestamp()-now()>policy['hours']*3600:continue
         valid=mail.eligible(m,b,job,policy)
