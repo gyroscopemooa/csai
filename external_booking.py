@@ -135,6 +135,7 @@ def register(app, ident):
                 if action=='cancel':
                     c.execute("UPDATE booking SET status='cancelled' WHERE ws=? AND id=?",(ws,i))
                 else:
+                    require(b['resource'] in [r['id'] for r in s.get('resources',[{'id':'default'}])],'담당자가 변경되었습니다.',409)
                     a,z=interval(s,body.get('start',''))
                     require(available(c,ws,a,z,i,s['buffer'],b['resource']),'예약 시간 충돌',409)
                     c.execute('UPDATE booking SET start=?,end=? WHERE ws=? AND id=?',(a,z,ws,i))
