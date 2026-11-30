@@ -126,7 +126,12 @@ def getw(c,i):
         sub=one(c,'SELECT * FROM subscription WHERE ws=?',(i,))
         if sub:
             w['subscription']=sub
-            if sub['period_end']<=now():w['plan']='free';w['enabled']=0;w['free_used']=1
+            # A period alone is not proof of an approved subscription. Keep
+            # persisted settings and history intact when access is unavailable.
+            approved=one(c,"SELECT id FROM checkout_order WHERE id=? AND ws=? AND kind='subscription' AND status='paid'",(sub['order_id'],i))
+            t=now()
+            if not approved or not sub['period_start']<=t<sub['period_end']:
+                w['plan']='free';w['enabled']=0;w['free_used']=1
     if w:
         w['trial_active']=bool(trial(c,w))
     return w
