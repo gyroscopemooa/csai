@@ -14,7 +14,7 @@ def sample():
 def test_push_registration_and_purchase(monkeypatch):
     monkeypatch.setattr(push_notifications,'configured',lambda:True)
     c=owner();other=owner()
-    assert c.get('/api/push').status_code==403
+    assert c.get('/api/push').status_code==200
     post(c,'/api/demo/billing',{'plan':'lite','addons':['push','new_alert']})
     post(other,'/api/demo/billing',{'plan':'lite','addons':['push']})
     s=sample()

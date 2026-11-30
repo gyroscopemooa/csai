@@ -88,7 +88,7 @@ def test_booking_validation_and_version():
     c=setup_booking();u,t=public(c);v=u.get('/api/booking/form/'+t).json()['template_version'];assert u.post('/api/booking/draft',json={'token':t,'version':v,'start':future(),'payload':{}}).status_code==422;b=draft(u,t);patch(c,{'duration':90});assert confirm(u,t,b).status_code==409
 
 def test_paid_permissions_and_qr():
-    c=owner();assert c.get('/api/bookings').status_code==403;post(c,'/api/demo/billing',{'plan':'lite','addons':['auto_booking','naver','kakao','channels']});m=c.get('/api/me').json();assert 'calendar' in m['entitlements'] and 'naver' in m['entitlements'] and 'naver' not in m['addons'];assert c.get('/api/qr').headers['content-type']=='image/png';assert c.get('/api/export').status_code==403
+    c=owner();assert c.get('/api/bookings').status_code==200;post(c,'/api/demo/billing',{'plan':'lite','addons':['auto_booking','naver','kakao','channels']});m=c.get('/api/me').json();assert 'calendar' in m['entitlements'] and 'naver' in m['entitlements'] and 'naver' not in m['addons'];assert c.get('/api/qr').headers['content-type']=='image/png';assert c.get('/api/export').status_code==403
 
 def test_external_refund_never_executes():
     c=owner();post(c,'/api/demo/billing',{'plan':'lite'});patch(c,{'links':[{'name':'마이리얼트립','url':'https://www.myrealtrip.com/'}]});t=post(c,'/api/session',{'test':True})['token'];r=post(c,'/api/chat',{'token':t,'message':'마이리얼트립 환불','clientMessageId':'x'});assert 'https://' in r['reply'] and '신청' in r['reply']

@@ -43,7 +43,7 @@ def test_invite_entitlements_and_sandbox_lock(monkeypatch):
     post(c,"/api/invites/accept",{"code":invite["code"]})
     me=c.get("/api/me").json()
     assert me["remaining"]==50 and me["credits"]==100 and me["quota"]==50
-    assert set(me["entitlements"])=={"calendar","auto_booking","change_booking"}
+    assert set(me["entitlements"])=={"calendar","auto_booking","change_booking","push","new_alert","unknown_alert"}
     assert me["public_access"] and not me["sandbox_allowed"]
     assert c.post("/api/demo/billing",json={"plan":"enterprise"}).status_code==403
     assert c.post("/api/billing/orders",json={"kind":"subscription","plan":"enterprise","client":"trial-bypass"}).status_code==403
