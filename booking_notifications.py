@@ -168,11 +168,27 @@ def register(app,ident):
     def unsubscribe(token:str):
         with db(True) as c:c.execute('UPDATE booking_mail_contact SET active=0,updated=? WHERE unsubscribe_token=?',(now(),token))
         return result_page('예약 이메일 수신을 해제했습니다.')
-    @app.post('/api/booking-notifications/demo-dispatch')
+    @app.post('/api/booking-notifications-demo/dispatch')
     def demo_dispatch(ws=Depends(ident)):
         from store import sandbox_allowed
         with db() as c:require(DEMO and not SHARED_TEST and sandbox_allowed(c,getw(c,ws)),'로컬 모의 발송 전용',403)
         return {'processed':tick(ws)}
+
+    @app.post('/api/booking-notifications-demo/{i}/verify')
+    def demo_verify(i:str,body:dict,ws=Depends(ident)):
+        from store import sandbox_allowed
+        agent=body.get('agent','')
+        with db(True) as c:
+            w=getw(c,ws)
+            require(DEMO and not SHARED_TEST and sandbox_allowed(c,w),'로컬 모의 확인 전용',403)
+            require(has_right(w),'이용권 필요',403)
+            m=contact(c,ws,agent,i)
+            b,_=get_booking(c,ws,agent,i)
+            require(m and m['active'] and b and b['status'] in ('confirmed','pending','pending_payment'),'활성 예약 이메일 없음',409)
+            require(one(c,"SELECT id FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? AND kind='verify' AND state='simulated'",(ws,agent,i,m['generation'])),'모의 확인 메일을 먼저 처리하세요.',409)
+            c.execute('UPDATE booking_mail_contact SET verified=1 WHERE ws=? AND agent=? AND booking=?',(ws,agent,i))
+            transition(c,ws,i,agent)
+        return {'ok':True,'demo':True}
 
 def message(c,m,b,s,kind):
     if kind=='verify':
