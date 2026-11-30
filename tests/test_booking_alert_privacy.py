@@ -35,3 +35,35 @@ def test_optout_skips_queued_email_without_removing_records():
     assert 'privacy-test' not in str(audit)
     other=owner();post(other,'/api/demo/billing',{'plan':'lite','addons':['email']})
     assert other.get('/api/booking-alert-retention').json()['email_contacts']==0
+
+
+def test_retention_review_protects_unresolved_and_recent_attempts():
+    from store import now,uid
+    c=owner()
+    post(c,'/api/demo/billing',{'plan':'lite','addons':['email']})
+    other=owner()
+    post(other,'/api/demo/billing',{'plan':'lite','addons':['email']})
+    t=now()
+    old=t-100*86400
+    with db(True) as conn:
+        ws=one(conn,'SELECT ws FROM session WHERE token=?',(c.cookies.get('csai_session'),))['ws']
+        foreign=one(conn,'SELECT ws FROM session WHERE token=?',(other.cookies.get('csai_session'),))['ws']
+        def add(workspace,state,retry,created=old):
+            i=uid()
+            conn.execute('INSERT INTO booking_mail_outbox(id,ws,agent,booking,generation,kind,event_key,status_snapshot,start_snapshot,state,created,retry_after) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                         (i,workspace,'','audit-booking','audit-generation','confirmed',i,'confirmed','',state,created,retry))
+        for state in ('accepted','simulated','skipped'):
+            add(ws,state,old)
+        for state in ('queued','sending','uncertain','failed','rejected','unknown'):
+            add(ws,state,old)
+        add(ws,'accepted',t)
+        add(ws,'accepted',t,t)
+        add(foreign,'accepted',old)
+    audit=c.get('/api/booking-alert-retention').json()
+    assert audit['automatic_deletion'] is False
+    assert audit['email_old_records']==10
+    assert audit['email_old_terminal_review']==3
+    assert audit['email_old_protected']==7
+    assert other.get('/api/booking-alert-retention').json()['email_old_terminal_review']==1
+    with db() as conn:
+        assert one(conn,'SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=?',(ws,))['n']==11
