@@ -3,10 +3,43 @@ Claims are serialized in SQLite; ambiguous delivery stays failed for operator re
 """
 from store import *
 import httpx
-ALLOWED={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','unknown':'unknown_alert','booking':'booking_alert','new':'new_alert','report':'report'}
+ALLOWED={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','manual_message':'new_alert','new':'new_alert','report':'report'}
+
+MONTHLY_EMAIL_LIMIT=1000
+
+def init_quota():
+    with db(True) as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS email_quota_claim(ws TEXT NOT NULL,event TEXT NOT NULL,period TEXT NOT NULL,source TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(ws,event));
+        CREATE INDEX IF NOT EXISTS email_quota_period ON email_quota_claim(ws,period,source);
+        """)
+init_quota()
+
+def email_quota(c,w):
+    period=usage_period(w)
+    used=one(c,"SELECT count(*) n FROM email_quota_claim WHERE ws=? AND period=? AND source='included'",(w['id'],period))['n']
+    extra=one(c,"SELECT n FROM message_balance WHERE ws=? AND kind='이메일'",(w['id'],))
+    return {'included':MONTHLY_EMAIL_LIMIT,'used':used,'remaining':max(0,MONTHLY_EMAIL_LIMIT-used),'extra':extra['n'] if extra else 0}
+
+def claim_email(c,w,event):
+    if one(c,'SELECT event FROM email_quota_claim WHERE ws=? AND event=?',(w['id'],event)):return False
+    q=email_quota(c,w)
+    if q['remaining']>0:source='included'
+    elif q['extra']>0:
+        source='extra'
+        c.execute("UPDATE message_balance SET n=n-1 WHERE ws=? AND kind='이메일'",(w['id'],))
+    else:return False
+    c.execute('INSERT INTO email_quota_claim VALUES(?,?,?,?,?)',(w['id'],event,usage_period(w),source,now()))
+    return True
+
+def official_from():
+    from email.utils import parseaddr
+    sender=os.getenv('RESEND_FROM','')
+    address=parseaddr(sender)[1].lower()
+    return sender if address.split('@')[0] in ('support','noreply') and '@' in address else ''
 
 def live_enabled():
-    return not DEMO and os.getenv('ENABLE_LIVE_EMAIL','0')=='1' and bool(os.getenv('RESEND_API_KEY') and os.getenv('RESEND_FROM'))
+    return not DEMO and os.getenv('ENABLE_LIVE_EMAIL','0')=='1' and bool(os.getenv('RESEND_API_KEY') and official_from())
 
 def dispatch(ws, batch=10):
     # Simulate even if real credentials happen to be present in a demo.
@@ -15,8 +48,13 @@ def dispatch(ws, batch=10):
         w=getw(c,ws);a=entitlements(w);cfg=one(c,'SELECT * FROM notification_config WHERE ws=? AND enabled=1',(ws,))
         if not cfg or (not DEMO and (w.get('owner_email') or '').lower()!=cfg['email'].lower()) or 'email' not in a or loads(w['settings'])['modes'].get('email')=='off':return []
         pending=rows(c,"SELECT e.* FROM event_log e LEFT JOIN delivery d ON d.ws=e.ws AND d.event=e.id WHERE e.ws=? AND d.id IS NULL AND e.created>? ORDER BY e.rowid LIMIT 200",(ws,now()-86400))
-        pending=[x for x in pending if ALLOWED.get(x['kind']) in a][:batch]
-        for x in pending:c.execute('INSERT INTO delivery VALUES(?,?,?,?,?,?)',(uid(),ws,x['id'],'sending','',now()))
+        pending=[x for x in pending if ALLOWED.get(x['kind']) in a and not one(c,"SELECT id FROM demo_sample_entity WHERE ws=? AND kind='event' AND id=?",(ws,x['id']))][:batch]
+        claimed=[]
+        for x in pending:
+            if not claim_email(c,w,x['id']):continue
+            c.execute('INSERT INTO delivery VALUES(?,?,?,?,?,?)',(uid(),ws,x['id'],'sending','',now()))
+            claimed.append(x)
+        pending=claimed
     results=[]
     for x in pending:
         status='simulated';error=''
@@ -31,7 +69,7 @@ def dispatch(ws, batch=10):
                     with db() as c:report=one(c,'SELECT summary,period FROM report_history WHERE ws=? AND id=?',(ws,x['ref']))
                     if report:
                         summary=loads(report['summary']);subject='CS AI 상담 리포트';body='집계 기간: '+report['period']+'\n고객 상담 '+str(summary['threads'])+'건 · 완료 '+str(summary['resolved'])+'건 · 미학습 '+str(summary['unknown'])+'건\n관리자 페이지: '+APP_URL
-                r=httpx.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Idempotency-Key':'csai-'+x['id']},json={'from':os.environ['RESEND_FROM'],'to':[cfg['email']],'subject':subject,'text':body},timeout=15)
+                r=httpx.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Idempotency-Key':'csai-'+x['id']},json={'from':official_from(),'to':[cfg['email']],'subject':subject,'text':body},timeout=15)
                 status='sent' if r.is_success else 'failed';error='' if r.is_success else 'HTTP '+str(r.status_code)
             except Exception:status='failed';error='전송 미확인 또는 설정 변경: 자동 재전송하지 않음'
         elif not DEMO:status='failed';error='발송 비활성화'

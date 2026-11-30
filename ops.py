@@ -137,8 +137,9 @@ def convert_work(i:str,body:dict,ws=Depends(ident)):
 
 @app.get('/api/notifications')
 def notification_status(ws=Depends(ident)):
+    from notifications import email_quota,live_enabled
     with db() as c:
-        w=getw(c,ws);require('email' in entitlements(w));return {'verified_email':w.get('owner_email') or '', 'settings':one(c,'SELECT email,enabled FROM notification_config WHERE ws=?',(ws,)) or {'email':'','enabled':0},'configured':bool(os.getenv('RESEND_API_KEY') and os.getenv('RESEND_FROM')),'auto_enabled':os.getenv('ENABLE_AUTO_EMAIL')=='1','live_enabled':not DEMO and os.getenv('ENABLE_LIVE_EMAIL')=='1' and bool(os.getenv('RESEND_API_KEY') and os.getenv('RESEND_FROM')),'deliveries':rows(c,'SELECT * FROM delivery WHERE ws=? ORDER BY rowid DESC LIMIT 50',(ws,))}
+        w=getw(c,ws);require('email' in entitlements(w));return {'verified_email':w.get('owner_email') or '', 'settings':one(c,'SELECT email,enabled FROM notification_config WHERE ws=?',(ws,)) or {'email':'','enabled':0},'configured':bool(os.getenv('RESEND_API_KEY') and os.getenv('RESEND_FROM')),'auto_enabled':os.getenv('ENABLE_AUTO_EMAIL')=='1','live_enabled':live_enabled(),'quota':email_quota(c,w),'deliveries':rows(c,'SELECT * FROM delivery WHERE ws=? ORDER BY rowid DESC LIMIT 50',(ws,))}
 @app.post('/api/notifications')
 def notification_settings(body:dict,ws=Depends(ident)):
     with db(True) as c:

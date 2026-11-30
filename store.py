@@ -137,14 +137,16 @@ def usage_period(w):
     return 'sub:'+str(sub['period_start']) if sub and sub['period_end']>now() else month()
 def entitlements(w):
     if is_operator(w): return set(ADD)
-    if w.get('trial_active') and w['plan']=='free': return {'calendar','auto_booking','change_booking'}
+    if w.get('trial_active') and w['plan']=='free': return {'calendar','auto_booking','change_booking','push','new_alert','unknown_alert'}
     a=set(loads(w['addons'])) if w['plan']!='free' else set()
     for i in list(a):
         if i in PACK:a.update(PACK[i]['includes'])
     if 'channels' in a:a.update(['naver','kakao'])
     if 'auto_booking' in a:a.add('change_booking')
     if 'external_booking' in a:a.add('google_calendar')
-    return a|{'calendar'}
+    if 'booking_alert' in a:a.add('email')
+    if 'email' in a:a.add('booking_alert')
+    return a|{'calendar','push','new_alert','unknown_alert'}
 
 def customer_booking_enabled(w):
     # Existing paid calendar-only customers retain their former request intake.

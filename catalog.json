@@ -269,10 +269,11 @@
     {
       "id": "booking_alert",
       "group": "예약·일정",
-      "name": "예약 알림 자동화",
-      "price": 9900,
+      "name": "예약 이메일 알림 (이전 상품)",
+      "price": 4900,
       "local": false,
-      "requires": []
+      "requires": [],
+      "hidden": true
     },
     {
       "id": "crm",
@@ -349,16 +350,18 @@
     {
       "id": "push",
       "group": "알림",
-      "name": "웹 푸시",
-      "price": 1900,
+      "name": "웹 푸시 (무료)",
+      "price": 0,
       "local": false,
-      "requires": []
+      "requires": [],
+      "included": true,
+      "hidden": true
     },
     {
       "id": "email",
       "group": "알림",
-      "name": "이메일 알림",
-      "price": 2900,
+      "name": "이메일 알림 자동화 (월 1,000건)",
+      "price": 4900,
       "local": true,
       "requires": []
     },
@@ -366,17 +369,21 @@
       "id": "unknown_alert",
       "group": "알림",
       "name": "미학습 질문 알림",
-      "price": 1900,
+      "price": 0,
       "local": true,
-      "requires": []
+      "requires": [],
+      "included": true,
+      "hidden": true
     },
     {
       "id": "new_alert",
       "group": "알림",
       "name": "신규 상담 알림",
-      "price": 1900,
+      "price": 0,
       "local": true,
-      "requires": []
+      "requires": [],
+      "included": true,
+      "hidden": true
     },
     {
       "id": "report",
@@ -415,7 +422,7 @@
       "includes": [
         "auto_booking",
         "external_booking",
-        "booking_alert"
+        "email"
       ]
     },
     {
@@ -451,15 +458,13 @@
     },
     {
       "id": "alert_pack",
-      "name": "알림",
+      "name": "알림 (기존 상품)",
       "price": 4900,
       "includes": [
-        "push",
         "email",
-        "unknown_alert",
-        "new_alert",
         "report"
-      ]
+      ],
+      "hidden": true
     },
     {
       "id": "all",
@@ -471,7 +476,6 @@
         "kakao",
         "auto_booking",
         "external_booking",
-        "booking_alert",
         "crm",
         "leads",
         "complaints",
@@ -481,10 +485,7 @@
         "design",
         "unbrand",
         "custom_url",
-        "push",
         "email",
-        "unknown_alert",
-        "new_alert",
         "report",
         "multilingual",
         "export",
@@ -522,6 +523,11 @@
       "name": "SMS",
       "quantity": 1000,
       "price": 29900
+    },
+    {
+      "name": "이메일",
+      "quantity": 1000,
+      "price": 1900
     }
   ],
   "roadmap": [
@@ -593,6 +599,7 @@
     "미학습 질문 확인",
     "관리자 직접 답변",
     "기본 자동·수동 설정",
-    "기본 일정 관리"
+    "기본 일정 관리",
+    "내부 업무 알림·웹 푸시"
   ]
 }

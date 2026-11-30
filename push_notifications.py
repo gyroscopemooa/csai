@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from app import app,ident,require
 from store import *
 
-EVENT_RIGHTS={'handoff':'new_alert','handoff_urgent':'new_alert','manual_message':'new_alert','unanswered':'new_alert','new':'new_alert','unknown':'unknown_alert','booking':'booking_alert','brand_booking':'booking_alert','report':'report','work':'tasks'}
+EVENT_RIGHTS={'handoff':'new_alert','handoff_urgent':'new_alert','manual_message':'new_alert','unanswered':'new_alert','new':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','report':'report','work':'tasks'}
 EVENT_LABELS={'handoff':'담당자 연결 요청','handoff_urgent':'긴급 담당자 확인 요청','manual_message':'직접 상담에 새 메시지','unanswered':'미답변 상담 확인','new':'신규 고객 상담','unknown':'미학습 질문 확인','booking':'예약 관련 알림','brand_booking':'브랜드 예약 관련 알림','report':'업무 보고서','work':'업무 요청 확인'}
 def allowed_kinds(rights):
     return [k for k,v in EVENT_RIGHTS.items() if v in rights]

@@ -23,7 +23,10 @@ def normalize_addons(a):
         if inc<=covered:a.discard(p['id']);continue
         require(not inc&covered,'중복 포함된 패키지는 하나씩 선택하세요.',422);covered|=inc
     a-=covered
-    a.discard('calendar')
+    a-={'calendar','push','unknown_alert','new_alert'}
+    if 'booking_alert' in a:
+        a.discard('booking_alert')
+        if 'email' not in covered:a.add('email')
     if 'auto_booking' in a|covered:a.discard('change_booking')
     if 'external_booking' in a|covered:a.discard('google_calendar')
     if {'naver','kakao'}<=covered:a.discard('channels')
@@ -151,6 +154,7 @@ def checkout_create(body:dict,ws=Depends(ident)):
     require(DEMO,'실제 PG 미연결',503);k,i,n=quote(body);client=bounded(body.get('client',''),100);require(client,'요청 ID 필요',422)
     with db(True) as c:
         require(sandbox_allowed(c,getw(c,ws)),'공유 환경에서는 운영자만 테스트 구매할 수 있습니다.',403)
+        if k=='message' and i['name']=='이메일':require('email' in entitlements(getw(c,ws)),'이메일 알림 자동화 이용권 필요',403)
         if k=='assistance':require(assist_active(c,ws),'월 구독 결제 후 신청할 수 있습니다.',403)
         if k=='memory_import':
             from branding import owned_agent
