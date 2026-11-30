@@ -1989,3 +1989,22 @@ button.inbox-entry.line .center-unread{justify-self:start;align-self:start}
 /* Keep the observation state visible without enabling manual replies. */
 .center-observe-note{color:var(--ds-muted,#6b7684);font-size:12px;line-height:1.5;padding:2px 0 4px;overflow-wrap:anywhere}
 .center-chat-pane.inbox-detail-card .center-messages.sample-chat-surface{background:#f5f7fa!important}
+
+/* Compact consultation and history rows; preserve existing list borders and purchase controls. */
+.center-workspace .center-entry{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:start;gap:9px;padding:9px 12px;min-height:0}
+.center-workspace .center-entry .center-entry-body{gap:2px;line-height:1.35}
+.center-workspace .center-entry .center-entry-title{font-size:13px;line-height:1.35}
+.center-workspace .center-entry .center-entry-meta{line-height:1.35}
+.center-workspace .center-entry .inbox-excerpt{line-height:1.4;margin:0}
+.center-workspace .center-entry.is-read,.center-workspace .center-entry.is-read:is(:hover,.selected),button.inbox-entry.inbox-history-entry.is-read,button.inbox-entry.inbox-history-entry.is-read:is(:hover,.selected){background:#f3f5f7}
+.center-workspace .center-entry.is-unread,.center-workspace .center-entry.is-unread:is(:hover,.selected),button.inbox-entry.inbox-history-entry.is-unread,button.inbox-entry.inbox-history-entry.is-unread:is(:hover,.selected){background:#fff}
+.center-workspace .center-entry .inbox-avatar-initial,button.inbox-entry.inbox-history-entry .inbox-avatar-initial{width:36px;height:36px;flex:0 0 36px;align-self:start;background:#e9eff8;color:#48678c;font-size:15px;font-weight:600;line-height:1}
+.center-workspace .center-entry.sample-record .inbox-avatar-initial{background:#e9eff8;color:#48678c}
+.center-workspace .center-entry .center-unread,button.inbox-entry.inbox-history-entry .center-unread{position:absolute;right:12px;bottom:9px;min-width:18px;height:18px;padding:0 4px;font-size:10px;background:#df3545;align-self:auto;justify-self:auto}
+.center-workspace .center-entry.is-unread .inbox-excerpt,button.inbox-entry.inbox-history-entry.is-unread .inbox-excerpt{padding-right:32px;box-sizing:border-box}
+button.inbox-entry.inbox-history-entry{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:9px;align-items:start;text-align:left;padding:9px 12px;min-height:0}
+.inbox-history-body{display:grid;gap:3px;min-width:0;line-height:1.4}
+.inbox-history-body>small{min-width:0;overflow-wrap:anywhere;font-size:11px}
+.inbox-history-body>.inbox-excerpt{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;margin:0}
+button.inbox-entry.inbox-history-entry.is-unread .inbox-history-body{padding-bottom:2px}
+button.inbox-entry.inbox-history-entry.is-unread .inbox-history-body>small:last-child{padding-right:32px}
