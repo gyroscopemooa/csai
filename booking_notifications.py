@@ -76,7 +76,7 @@ def status(c,ws,agent,i):
     m=contact(c,ws,agent,i)
     if not m:return {'active':False,'verified':False,'email':'','deliveries':[]}
     local,domain=m['email'].split('@',1)
-    jobs=rows(c,'SELECT kind,state,created FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? ORDER BY created DESC LIMIT 20',(ws,agent,i,m['generation']))
+    jobs=rows(c,'SELECT o.kind,o.state,o.created,q.source AS quota_source FROM booking_mail_outbox o LEFT JOIN email_quota_claim q ON q.ws=o.ws AND q.event=('booking-mail:' || o.id) WHERE o.ws=? AND o.agent=? AND o.booking=? AND o.generation=? ORDER BY o.created DESC LIMIT 20',(ws,agent,i,m['generation']))
     return {'active':bool(m['active']),'verified':bool(m['verified']),'email':local[:1]+'***@'+domain,'deliveries':jobs,'expires':m['expires']}
 
 def observe(c,m,b):
@@ -208,6 +208,20 @@ def eligible(m,b,job):
     if job['kind']=='cancelled':return b['status']=='cancelled'
     return b['status']=='confirmed'
 
+def response_state(response):
+    """Explicit provider rejection differs from an ambiguous network result."""
+    if response.is_success:return 'accepted'
+    try:name=response.json().get('name','')
+    except Exception:return 'uncertain'
+    known={400:{'validation_error','invalid_idempotency_key'},401:{'authentication_error','invalid_api_key','missing_api_key','restricted_api_key'},403:{'authorization_error'},422:{'validation_error','unprocessable_entity','invalid_from_address'},429:{'rate_limit_exceeded','daily_quota_exceeded','monthly_quota_exceeded'}}
+    return 'rejected' if name in known.get(response.status_code,set()) else 'uncertain'
+
+def finish(c,job,state):
+    # Never release quota for an ambiguous send; never overwrite an already final job.
+    updated=c.execute("UPDATE booking_mail_outbox SET state=? WHERE id=? AND state='sending'",(state,job['id']))
+    if updated.rowcount==1 and state in ('skipped','rejected'):
+        notifications.release_email(c,job['ws'],'booking-mail:'+job['id'])
+
 def tick(only_ws=None):
     if not can_send():return 0
     scope=' AND ws=?' if only_ws else '';args=(only_ws,) if only_ws else ()
@@ -241,9 +255,9 @@ def tick(only_ws=None):
                     permitted=can_send() and has_right(getw(c,job['ws'])) and eligible(latest,b,job)
                 if permitted:
                     response=httpx.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Idempotency-Key':'csai-booking-'+job['id']},json={'from':notifications.official_from(),'to':[m['email']],'subject':subject,'text':body},timeout=15,follow_redirects=False)
-                    state='accepted' if response.is_success else 'failed'
+                    state=response_state(response)
                 else:state='skipped'
             except Exception:pass
-        with db(True) as c:c.execute('UPDATE booking_mail_outbox SET state=? WHERE id=?',(state,job['id']))
+        with db(True) as c:finish(c,job,state)
         sent+=1
     return sent
