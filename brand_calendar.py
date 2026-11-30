@@ -134,7 +134,8 @@ def register(app,ident):
         with db() as c:
             w=access(c,ws,agent)
             from app import booking_consultation_thread
-            return {'settings':config(c,ws,agent),'bookings':[view(b)|{'consultation_thread':booking_consultation_thread(c,w,(one(c,'SELECT visitor FROM brand_booking_customer WHERE ws=? AND agent=? AND booking=?',(ws,agent,b['id'])) or {}).get('visitor',''))} for b in rows(c,'SELECT * FROM brand_booking WHERE ws=? AND agent=? AND status NOT IN (\'draft\',\'superseded\') ORDER BY start',(ws,agent))]}
+            items=rows(c,"SELECT b.*,x.visitor AS linked_visitor FROM brand_booking b LEFT JOIN brand_booking_customer x ON x.ws=b.ws AND x.agent=b.agent AND x.booking=b.id WHERE b.ws=? AND b.agent=? AND b.status NOT IN ('draft','superseded') ORDER BY b.start",(ws,agent))
+            return {'settings':config(c,ws,agent),'bookings':[view(b)|{'consultation_thread':booking_consultation_thread(c,w,b['linked_visitor'] or '')} for b in items]}
     @app.post('/api/brand-calendar/{agent}/settings')
     def save(agent:str,body:dict,ws=Depends(ident)):
         with db(True) as c:
