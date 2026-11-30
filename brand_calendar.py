@@ -210,4 +210,6 @@ def register(app,ident):
             elif action=='change':
                 require(b['status']=='confirmed','확정 일정만 변경',409);start,end=interval(s,body.get('start',''));require(available(c,ws,agent,start,end,s['buffer'],b['resource'],i),'일정 충돌',409);c.execute('UPDATE brand_booking SET start=?,end=? WHERE ws=? AND agent=? AND id=?',(start,end,ws,agent,i))
             else:require(False,'업무 유형 오류',422)
+            import booking_notifications
+            booking_notifications.transition(c,ws,i,agent)
             return view(one(c,'SELECT * FROM brand_booking WHERE ws=? AND agent=? AND id=?',(ws,agent,i)))

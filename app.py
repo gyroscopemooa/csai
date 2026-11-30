@@ -63,7 +63,7 @@ async def guard(req,call_next):
         if not w:return Response('Unknown or inactive domain',404)
         path=req.url.path
         if path=='/' and req.method=='GET':return RedirectResponse('/c/'+w['slug'],307)
-        allowed=path in ('/c/'+w['slug'],'/api/config','/api/public/'+w['slug'],'/api/session','/api/chat','/api/booking/availability','/api/booking/draft','/api/customer/requests','/api/customer/commerce','/api/customer/order-access','/api/customer/photos','/api/customer/photos/read','/api/customer/web-calls','/api/customer/bookings/recover','/api/customer/feedback','/api/customer/handoff','/api/customer/answer-issue','/api/customer/resume') or path.startswith('/assets/') or path.startswith('/policies/') or bool(re.fullmatch(r'/api/(?:session/[A-Za-z0-9_-]+/messages|booking/form/[A-Za-z0-9_-]+|booking/[A-Za-z0-9_-]+/confirm|customer/bookings/[A-Za-z0-9_-]+(?:/change|/recovery-code)?|customer/requests/[A-Za-z0-9_-]+|customer/commerce/[A-Za-z0-9_-]+)',path))
+        allowed=path in ('/c/'+w['slug'],'/api/config','/api/public/'+w['slug'],'/api/session','/api/chat','/api/booking/availability','/api/booking/draft','/api/customer/requests','/api/customer/commerce','/api/customer/order-access','/api/customer/photos','/api/customer/photos/read','/api/customer/web-calls','/api/customer/bookings/recover','/api/customer/feedback','/api/customer/handoff','/api/customer/answer-issue','/api/customer/resume') or path.startswith('/assets/') or path.startswith('/policies/') or bool(re.fullmatch(r'/api/(?:session/[A-Za-z0-9_-]+/messages|booking/form/[A-Za-z0-9_-]+|booking/[A-Za-z0-9_-]+/confirm|customer/bookings/[A-Za-z0-9_-]+(?:/change|/recovery-code|/email)?|customer/requests/[A-Za-z0-9_-]+|customer/commerce/[A-Za-z0-9_-]+)',path))
         if not allowed:return Response('Public consultation only',404)
         allowed_origin='https://'+host
         context=domains.current_ws.set(w['id'])
@@ -1040,7 +1040,7 @@ def form(token:str):
         v=visitor(c,token);w=getw(c,v['ws']);s=loads(w['settings']);
         if v.get('agent'):w,s=brand_calendar.customer_scope(c,v,allow_test=True)
         else:require(customer_booking_enabled(w) and s['modes'].get('booking')!='off' and (v['kind']=='test' or w['enabled']),'AI 예약 자동화 이용권 필요',403)
-        return {k:s[k] for k in ['fields','template_version','timezone','duration','open','close','payment_required']}|{'resources':s.get('resources',[{'id':'default','name':'기본 담당자'}])}
+        return {k:s[k] for k in ['fields','template_version','timezone','duration','open','close','payment_required']}|{'resources':s.get('resources',[{'id':'default','name':'기본 담당자'}]),'customer_email':v['kind']=='public' and booking_notifications.can_send() and booking_notifications.has_right(w)}
 @app.post('/api/booking/availability')
 def availability(body:dict):
     with db() as c:
@@ -1184,6 +1184,8 @@ import brand_calendar
 brand_calendar.register(app,ident)
 import external_booking
 external_booking.register(app,ident)
+import booking_notifications
+booking_notifications.register(app,ident)
 import staff_access
 import commerce
 import business_dashboard

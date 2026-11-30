@@ -1,0 +1,233 @@
+"""Opt-in customer booking mail: verified email only, shared quota, bounded outbox."""
+import os,re,secrets,hashlib
+from datetime import datetime,timezone
+from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
+from fastapi import Depends
+from fastapi.responses import HTMLResponse
+import httpx
+from store import db,one,rows,getw,entitlements,loads,now,uid,DEMO,SHARED_TEST,APP_URL
+import notifications
+
+KINDS={'verify':'예약 이메일 주소 확인','received':'예약 접수','confirmed':'예약 확정','changed':'예약 일정 변경','cancelled':'예약 취소','reminder':'방문 전 예약 안내'}
+REMINDER_SECONDS=86400
+
+def init():
+    with db(True) as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS booking_mail_contact(ws TEXT NOT NULL REFERENCES workspace(id),agent TEXT NOT NULL,booking TEXT NOT NULL,email TEXT NOT NULL,generation TEXT NOT NULL,verify_token TEXT UNIQUE NOT NULL,unsubscribe_token TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,verified INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,last_status TEXT NOT NULL DEFAULT '',last_start TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 0,reminded_start TEXT NOT NULL DEFAULT '',updated INTEGER NOT NULL,checked INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(ws,agent,booking));
+        CREATE TABLE IF NOT EXISTS booking_mail_outbox(id TEXT PRIMARY KEY,ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,generation TEXT NOT NULL,kind TEXT NOT NULL,event_key TEXT NOT NULL,status_snapshot TEXT NOT NULL,start_snapshot TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,retry_after INTEGER NOT NULL DEFAULT 0,UNIQUE(ws,agent,booking,generation,event_key));
+        CREATE INDEX IF NOT EXISTS booking_mail_queue ON booking_mail_outbox(state,retry_after,created);
+        CREATE TABLE IF NOT EXISTS booking_mail_optin_log(id TEXT PRIMARY KEY,ws TEXT NOT NULL,booking TEXT NOT NULL,recipient_hash TEXT NOT NULL,created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS booking_mail_optin_recent ON booking_mail_optin_log(recipient_hash,created);
+        CREATE INDEX IF NOT EXISTS booking_mail_contact_scan ON booking_mail_contact(active,verified,checked);
+        """)
+init()
+
+def enabled():
+    return (DEMO and not SHARED_TEST) or os.getenv('ENABLE_CUSTOMER_BOOKING_EMAIL','0')=='1'
+
+def can_send():
+    return enabled() and (DEMO or (notifications.live_enabled() and urlsplit(APP_URL).scheme=='https'))
+
+def has_right(w):
+    return bool(w and 'email' in entitlements(w) and loads(w['settings'])['modes'].get('email')!='off')
+
+def get_booking(c,ws,agent,i):
+    w=getw(c,ws)
+    if not w:return None,None
+    if agent:
+        from brand_calendar import config
+        if 'extra_agent' not in entitlements(w) or one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(ws,agent)):return None,None
+        b=one(c,'SELECT * FROM brand_booking WHERE ws=? AND agent=? AND id=?',(ws,agent,i))
+        return b,config(c,ws,agent) if b else None
+    b=one(c,'SELECT * FROM booking WHERE ws=? AND id=?',(ws,i))
+    if b and one(c,"SELECT id FROM demo_sample_entity WHERE ws=? AND kind='booking' AND id=?",(ws,i)):return None,None
+    return b,loads(w['settings']) if b else None
+
+def valid_email(value):
+    return isinstance(value,str) and len(value)<=254 and bool(re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_{}~\x60|-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,187})\.[A-Za-z]{2,63}",value)) and '..' not in value
+
+def contact(c,ws,agent,i):
+    return one(c,'SELECT * FROM booking_mail_contact WHERE ws=? AND agent=? AND booking=?',(ws,agent,i))
+
+def queue(c,m,b,kind,key):
+    c.execute('INSERT OR IGNORE INTO booking_mail_outbox VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(uid(),m['ws'],m['agent'],m['booking'],m['generation'],kind,key,b['status'],b['start'],'queued',now(),0))
+
+def new_contact(c,w,agent,b,email):
+    from app import require
+    require(can_send() and has_right(w),'고객 이메일 알림 서버 설정 또는 이용권이 필요합니다.',403)
+    require(b and b['status'] in ('pending','pending_payment','confirmed'),'진행 중인 실제 예약만 등록할 수 있습니다.',409)
+    require(datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'이미 지난 예약입니다.',409)
+    require(valid_email(email),'이메일 형식 오류',422)
+    email=email.lower();ws=w['id'];i=b['id']
+    existing=contact(c,ws,agent,i)
+    if existing and existing['active'] and existing['email']==email and (existing['verified'] or existing['expires']>now()):return
+    require(not existing or existing['updated']<=now()-60,'잠시 후 다시 시도하세요.',429)
+    hashed=hashlib.sha256(email.encode()).hexdigest();cutoff=now()-86400
+    require(one(c,'SELECT count(*) n FROM booking_mail_optin_log WHERE recipient_hash=? AND created>?',(hashed,cutoff))['n']<3,'이메일 확인 요청 한도에 도달했습니다.',429)
+    require(one(c,'SELECT count(*) n FROM booking_mail_optin_log WHERE ws=? AND created>?',(ws,cutoff))['n']<100,'이메일 확인 요청 한도에 도달했습니다.',429)
+    c.execute('DELETE FROM booking_mail_optin_log WHERE created<?',(now()-30*86400,))
+    c.execute('INSERT INTO booking_mail_optin_log VALUES(?,?,?,?,?)',(uid(),ws,i,hashed,now()))
+    c.execute("INSERT INTO booking_mail_contact VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(ws,agent,booking) DO UPDATE SET email=excluded.email,generation=excluded.generation,verify_token=excluded.verify_token,unsubscribe_token=excluded.unsubscribe_token,expires=excluded.expires,verified=0,active=1,last_status='',last_start='',revision=0,reminded_start='',updated=excluded.updated,checked=0",(ws,agent,i,email,uid(),secrets.token_urlsafe(32),secrets.token_urlsafe(32),now()+86400,0,1,'','',0,'',now(),0))
+    queue(c,contact(c,ws,agent,i),b,'verify','verify')
+
+def status(c,ws,agent,i):
+    m=contact(c,ws,agent,i)
+    if not m:return {'active':False,'verified':False,'email':'','deliveries':[]}
+    local,domain=m['email'].split('@',1)
+    jobs=rows(c,'SELECT kind,state,created FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? ORDER BY created DESC LIMIT 20',(ws,agent,i,m['generation']))
+    return {'active':bool(m['active']),'verified':bool(m['verified']),'email':local[:1]+'***@'+domain,'deliveries':jobs,'expires':m['expires']}
+
+def observe(c,m,b):
+    """Persist only real booking state transitions; never infer payment from text."""
+    if not m['active'] or not m['verified'] or not b:return
+    current=b['status'];start=b['start'];old=m['last_status'];prior=m['last_start']
+    kind=''
+    if current=='cancelled' and old!='cancelled':kind='cancelled'
+    elif current=='confirmed' and old!='confirmed':kind='confirmed'
+    elif current=='confirmed' and prior and prior!=start:kind='changed'
+    elif current in ('pending','pending_payment') and not old:kind='received'
+    if current!=old or start!=prior:
+        rev=m['revision']+1
+        if kind:queue(c,m,b,kind,'transition:'+str(rev))
+        c.execute('UPDATE booking_mail_contact SET last_status=?,last_start=?,revision=? WHERE ws=? AND agent=? AND booking=?',(current,start,rev,m['ws'],m['agent'],m['booking']))
+        return
+    if current=='confirmed' and m['reminded_start']!=start:
+        seconds=datetime.fromisoformat(start).timestamp()-now()
+        if 3600<seconds<=REMINDER_SECONDS and not one(c,"SELECT id FROM booking_mail_outbox WHERE ws=? AND agent=? AND booking=? AND generation=? AND kind IN ('confirmed','changed') AND created>?",(m['ws'],m['agent'],m['booking'],m['generation'],now()-1800)):
+            queue(c,m,b,'reminder','reminder:'+start)
+            c.execute('UPDATE booking_mail_contact SET reminded_start=? WHERE ws=? AND agent=? AND booking=?',(start,m['ws'],m['agent'],m['booking']))
+
+def transition(c,ws,i,agent=''):
+    m=contact(c,ws,agent,i)
+    if not m or not m['active'] or not m['verified']:return
+    b,_=get_booking(c,ws,agent,i)
+    observe(c,m,b)
+
+def token_page(mode):
+    # GET never mutates: mail scanners cannot verify/unsubscribe by following links.
+    label='예약 이메일 주소 확인' if mode=='verify' else '예약 이메일 수신 해제'
+    return HTMLResponse('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+label+'</title><main><h1>'+label+'</h1><p>본인이 요청한 경우에만 아래 버튼을 누르세요.</p><form method="post"><button type="submit">'+label+'</button></form></main></html>')
+
+def result_page(message):
+    return HTMLResponse('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main><p>'+message+'</p></main></html>')
+
+def register(app,ident):
+    from app import require,visitor
+    @app.get('/api/booking-notifications/{i}')
+    def admin_status(i:str,agent:str='',ws=Depends(ident)):
+        with db() as c:
+            w=getw(c,ws);require('email' in entitlements(w))
+            b,_=get_booking(c,ws,agent,i);require(b,'일정 없음',404)
+            return status(c,ws,agent,i)|{'enabled':can_send(),'live':not DEMO and can_send(),'demo':DEMO}
+    @app.post('/api/booking-notifications/{i}')
+    def admin_save(i:str,body:dict,ws=Depends(ident)):
+        agent=body.get('agent','')
+        require(isinstance(agent,str) and len(agent)<=100,'브랜드 오류',422)
+        require(body.get('consent') is True,'고객의 이메일 수신 요청 또는 동의를 확인하세요.',422)
+        with db(True) as c:
+            w=getw(c,ws);require(w and 'email' in entitlements(w))
+            b,_=get_booking(c,ws,agent,i);require(b,'일정 없음',404)
+            new_contact(c,w,agent,b,body.get('email',''))
+            return status(c,ws,agent,i)
+    @app.delete('/api/booking-notifications/{i}')
+    def admin_disable(i:str,agent:str='',ws=Depends(ident)):
+        with db(True) as c:
+            c.execute('UPDATE booking_mail_contact SET active=0,updated=? WHERE ws=? AND agent=? AND booking=?',(now(),ws,agent,i))
+        return {'ok':True}
+    @app.post('/api/customer/bookings/{i}/email')
+    def customer_save(i:str,body:dict):
+        require(body.get('consent') is True,'예약 이메일 수신 동의가 필요합니다.',422)
+        with db(True) as c:
+            v=visitor(c,body.get('token',''),kind='public');ws=v['ws'];agent=v.get('agent','') or ''
+            w=getw(c,ws);b,_=get_booking(c,ws,agent,i);require(b,'예약 없음',404)
+            if agent:
+                link=one(c,'SELECT secret FROM brand_booking_customer WHERE ws=? AND agent=? AND booking=? AND visitor=?',(ws,agent,i,v['token']))
+                secret=link['secret'] if link else ''
+            else:secret=b['token'] if b['visitor']==v['token'] else ''
+            require(secret and secrets.compare_digest(secret,str(body.get('confirmation',''))),'본인 예약 확인 필요',403)
+            new_contact(c,w,agent,b,body.get('email',''))
+        return {'ok':True,'verification_required':True,'demo':DEMO}
+    @app.get('/booking-email/verify/{token}')
+    def verify_page(token:str):return token_page('verify')
+    @app.post('/booking-email/verify/{token}')
+    def verify(token:str):
+        with db(True) as c:
+            m=one(c,'SELECT * FROM booking_mail_contact WHERE verify_token=? AND active=1',(token,))
+            if not m or m['expires']<now():return result_page('유효기간이 지났거나 해제된 확인 링크입니다.')
+            w=getw(c,m['ws']);b,_=get_booking(c,m['ws'],m['agent'],m['booking'])
+            if not has_right(w) or not b or b['status'] not in ('confirmed','pending','pending_payment'):return result_page('현재 예약 이메일 알림을 이용할 수 없습니다.')
+            if not m['verified']:
+                c.execute('UPDATE booking_mail_contact SET verified=1 WHERE ws=? AND agent=? AND booking=?',(m['ws'],m['agent'],m['booking']))
+                transition(c,m['ws'],m['booking'],m['agent'])
+        return result_page('이메일 주소 확인이 완료되었습니다. 이 예약의 안내 메일을 받을 수 있습니다.')
+    @app.get('/booking-email/unsubscribe/{token}')
+    def unsubscribe_page(token:str):return token_page('unsubscribe')
+    @app.post('/booking-email/unsubscribe/{token}')
+    def unsubscribe(token:str):
+        with db(True) as c:c.execute('UPDATE booking_mail_contact SET active=0,updated=? WHERE unsubscribe_token=?',(now(),token))
+        return result_page('예약 이메일 수신을 해제했습니다.')
+    @app.post('/api/booking-notifications/demo-dispatch')
+    def demo_dispatch(ws=Depends(ident)):
+        from store import sandbox_allowed
+        with db() as c:require(DEMO and not SHARED_TEST and sandbox_allowed(c,getw(c,ws)),'로컬 모의 발송 전용',403)
+        return {'processed':tick(ws)}
+
+def message(c,m,b,s,kind):
+    if kind=='verify':
+        return KINDS[kind],'예약 안내 이메일 수신을 요청한 경우 아래 주소에서 이메일 소유권을 확인해 주세요. 요청하지 않았다면 무시하세요.\n'+APP_URL+'/booking-email/verify/'+m['verify_token']
+    z=ZoneInfo(s.get('timezone','Asia/Seoul'))
+    dt=datetime.fromisoformat(b['start']).astimezone(z).strftime('%Y-%m-%d %H:%M %Z')
+    brand=loads(getw(c,m['ws'])['settings']).get('brand','') if not m['agent'] else '예약 업체'
+    brand=' '.join(str(brand).split())[:100]
+    return KINDS[kind],brand+'\n예약번호: '+b['id']+'\n예약 일시: '+dt+'\n안내: '+KINDS[kind]+('\n결제 확인 후 확정됩니다.' if b['status']=='pending_payment' else '')+'\n취소 안내는 환불 완료를 의미하지 않습니다.\n수신 해제: '+APP_URL+'/booking-email/unsubscribe/'+m['unsubscribe_token']
+
+def eligible(m,b,job):
+    if not m or not m['active'] or m['generation']!=job['generation'] or not b:return False
+    if job['kind']=='verify':return not m['verified'] and m['expires']>now() and b['status'] in ('confirmed','pending','pending_payment')
+    if not m['verified'] or b['status']!=job['status_snapshot'] or b['start']!=job['start_snapshot']:return False
+    if job['kind']=='reminder':return b['status']=='confirmed' and 0<datetime.fromisoformat(b['start']).timestamp()-now()<=REMINDER_SECONDS
+    if job['kind']=='received':return b['status'] in ('pending','pending_payment')
+    if job['kind']=='cancelled':return b['status']=='cancelled'
+    return b['status']=='confirmed'
+
+def tick(only_ws=None):
+    if not can_send():return 0
+    scope=' AND ws=?' if only_ws else '';args=(only_ws,) if only_ws else ()
+    with db(True) as c:
+        c.execute("UPDATE booking_mail_outbox SET state='uncertain' WHERE state='sending' AND retry_after<?"+scope,(now()-1800,*args))
+        for m in rows(c,'SELECT * FROM booking_mail_contact WHERE active=1 AND verified=1'+scope+' ORDER BY checked LIMIT 200',args):
+            b,_=get_booking(c,m['ws'],m['agent'],m['booking'])
+            observe(c,m,b)
+            c.execute('UPDATE booking_mail_contact SET checked=? WHERE ws=? AND agent=? AND booking=?',(now(),m['ws'],m['agent'],m['booking']))
+        jobs=rows(c,"SELECT * FROM booking_mail_outbox WHERE state='queued' AND retry_after<=?"+scope+" ORDER BY created LIMIT 30",(now(),*args))
+    sent=0
+    for job in jobs:
+        with db(True) as c:
+            fresh=one(c,'SELECT * FROM booking_mail_outbox WHERE id=?',(job['id'],))
+            if not fresh or fresh['state']!='queued':continue
+            m=contact(c,job['ws'],job['agent'],job['booking'])
+            b,s=get_booking(c,job['ws'],job['agent'],job['booking']);w=getw(c,job['ws'])
+            if not has_right(w) or not eligible(m,b,job):
+                c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE id=?",(job['id'],));continue
+            if not notifications.claim_email(c,w,'booking-mail:'+job['id']):
+                c.execute('UPDATE booking_mail_outbox SET retry_after=? WHERE id=?',(now()+300,job['id']));continue
+            subject,body=message(c,m,b,s,job['kind'])
+            c.execute("UPDATE booking_mail_outbox SET state='sending',retry_after=? WHERE id=?",(now(),job['id']))
+        state='simulated'
+        if not DEMO:
+            state='uncertain'
+            try:
+                with db() as c:
+                    latest=contact(c,job['ws'],job['agent'],job['booking'])
+                    b,_=get_booking(c,job['ws'],job['agent'],job['booking'])
+                    permitted=can_send() and has_right(getw(c,job['ws'])) and eligible(latest,b,job)
+                if permitted:
+                    response=httpx.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Idempotency-Key':'csai-booking-'+job['id']},json={'from':notifications.official_from(),'to':[m['email']],'subject':subject,'text':body},timeout=15,follow_redirects=False)
+                    state='accepted' if response.is_success else 'failed'
+                else:state='skipped'
+            except Exception:pass
+        with db(True) as c:c.execute('UPDATE booking_mail_outbox SET state=? WHERE id=?',(state,job['id']))
+        sent+=1
+    return sent

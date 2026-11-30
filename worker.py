@@ -1,6 +1,7 @@
 """Single-process worker. Run separately or via the optional FastAPI lifespan, not both."""
 import time,os,logging
 import app
+import booking_notifications
 import notifications,channel_live,google_calendar,reporting,push_notifications,domains,message_notifications,workflow_controls,smartstore_sync,coupang_catalog,order_sync,coupang_order_sync,marketplace_auto
 from store import DEMO
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
@@ -19,6 +20,7 @@ def tick_once():
         ('ENABLE_AUTO_PUSH',push_notifications.tick),
         ('ENABLE_AUTO_REPORTS',reporting.tick),
         ('ENABLE_AUTO_EMAIL',notifications.tick),
+        ('ENABLE_CUSTOMER_BOOKING_EMAIL',booking_notifications.tick),
         ('ENABLE_AUTO_CALENDAR',google_calendar.tick),
     ]
     for flag,job in jobs:

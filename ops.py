@@ -44,6 +44,14 @@ def bind_work(c,ws,i,agent):
 
 def event(c,ws,kind,title,ref):
     c.execute('INSERT INTO event_log VALUES(?,?,?,?,?,0,?)',(uid(),ws,kind,title,ref,now()))
+    if kind in ('booking','brand_booking'):
+        import booking_notifications
+        agent=''
+        if kind=='brand_booking':
+            b=one(c,'SELECT agent FROM brand_booking WHERE ws=? AND id=?',(ws,ref))
+            if not b:return
+            agent=b['agent']
+        booking_notifications.transition(c,ws,ref,agent)
 
 def checkpoint(c,ws,label):
     w=getw(c,ws);c.execute('INSERT INTO knowledge_version VALUES(?,?,?,?,?)',(uid(),ws,w['published'],now(),label))
