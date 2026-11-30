@@ -122,7 +122,7 @@ def dispatch(ws):
     for row in jobs:
         with db() as c:
             latest=one(c,'SELECT * FROM message_notify_config WHERE ws=? AND enabled=1',(ws,));w=getw(c,ws)
-            event=one(c,'SELECT kind,seen FROM event_log WHERE id=? AND ws=? AND NOT EXISTS (SELECT 1 FROM demo_sample_entity sample WHERE sample.ws=event_log.ws AND sample.kind='event' AND sample.id=event_log.id)',(row['event'],ws))
+            event=one(c,"SELECT kind,seen FROM event_log WHERE id=? AND ws=? AND NOT EXISTS (SELECT 1 FROM demo_sample_entity sample WHERE sample.ws=event_log.ws AND sample.kind='event' AND sample.id=event_log.id)",(row['event'],ws))
             valid=bool(latest and latest['phone']==conf['phone'] and latest['kind']==conf['kind'] and latest['updated']==conf['updated'] and w and public_access(w) and event and not event['seen'] and EVENTS.get(event['kind']) in entitlements(w) and (DEMO or latest['verified']))
         state,pid=send(row,conf) if valid else ('rejected','')
         complete(row,state,pid)

@@ -1,3 +1,4 @@
+from request_privacy import BookingTokenLogFilter
 """Opt-in customer booking mail: verified email only, shared quota, bounded outbox."""
 import os,re,secrets,hashlib,json,logging
 from datetime import datetime,timezone
@@ -135,7 +136,7 @@ def status(c,ws,agent,i):
     m=contact(c,ws,agent,i)
     if not m:return {'active':False,'verified':False,'email':'','deliveries':[]}
     local,domain=m['email'].split('@',1)
-    jobs=rows(c,'SELECT o.kind,o.state,o.created,q.source AS quota_source FROM booking_mail_outbox o LEFT JOIN email_quota_claim q ON q.ws=o.ws AND q.event=('booking-mail:' || o.id) WHERE o.ws=? AND o.agent=? AND o.booking=? AND o.generation=? ORDER BY o.created DESC LIMIT 20',(ws,agent,i,m['generation']))
+    jobs=rows(c,"SELECT o.kind,o.state,o.created,q.source AS quota_source FROM booking_mail_outbox o LEFT JOIN email_quota_claim q ON q.ws=o.ws AND q.event=('booking-mail:' || o.id) WHERE o.ws=? AND o.agent=? AND o.booking=? AND o.generation=? ORDER BY o.created DESC LIMIT 20",(ws,agent,i,m['generation']))
     return {'active':bool(m['active']),'verified':bool(m['verified']),'email':local[:1]+'***@'+domain,'deliveries':jobs,'expires':m['expires']}
 
 def observe(c,m,b):
@@ -163,17 +164,6 @@ def transition(c,ws,i,agent=''):
     if not m or not m['active'] or not m['verified']:return
     b,_=get_booking(c,ws,agent,i)
     observe(c,m,b)
-
-class BookingTokenLogFilter(logging.Filter):
-    """Redact customer access credentials and query values from access logs."""
-    def filter(self,record):
-        if isinstance(record.args,tuple) and len(record.args)==5 and isinstance(record.args[2],str):
-            args=list(record.args)
-            path=args[2].split('?',1)[0]
-            path=re.sub(r'(/booking-email/(?:verify|unsubscribe)/|/api/session/|/api/booking/form/)[^/?#\s]+',r'\g<1>[redacted]',path)
-            args[2]=path
-            record.args=tuple(args)
-        return True
 
 logging.getLogger('uvicorn.access').addFilter(BookingTokenLogFilter())
 

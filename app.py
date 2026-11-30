@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from store import *
 import ai
 from policy_content import business_info
+from request_privacy import declared_body_error
 app=FastAPI(title='CS AI local development',docs_url='/api/docs')
 RATE=defaultdict(deque); RATE_LOCK=threading.Lock()
 def limit(key,maximum=30,window=60):
@@ -71,11 +72,10 @@ async def guard(req,call_next):
         if req.method in ['POST','PATCH','DELETE','PUT']:
             origin=req.headers.get('origin')
             if origin and origin!=allowed_origin:return Response('Origin rejected',403)
-            lengths=req.headers.getlist('content-length')
-            if lengths:
-                length=lengths[0]
-                if len(lengths)!=1 or not re.fullmatch(r'[0-9]{1,20}',length):return Response('Invalid content length',400)
-                if int(length)>8_000_000:return Response('Payload too large',413)
+            body_error=declared_body_error(req.headers.getlist('content-length'))
+            if body_error:
+                status, message=body_error
+                return Response(message,status)
         res=await call_next(req)
         res.headers['X-Content-Type-Options']='nosniff';res.headers['Referrer-Policy']='no-referrer';res.headers['Cache-Control']='no-store'
         if not req.url.path.startswith('/widget/'):res.headers['X-Frame-Options']='SAMEORIGIN'
