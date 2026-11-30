@@ -130,7 +130,8 @@ def getw(c,i):
             # persisted settings and history intact when access is unavailable.
             approved=one(c,"SELECT id FROM checkout_order WHERE id=? AND ws=? AND kind='subscription' AND status='paid'",(sub['order_id'],i))
             t=now()
-            if not approved or not sub['period_start']<=t<sub['period_end']:
+            w['subscription_active']=bool(approved and sub['period_start']<=t<sub['period_end'])
+            if not w['subscription_active']:
                 w['plan']='free';w['enabled']=0;w['free_used']=1
     if w:
         w['trial_active']=bool(trial(c,w))
@@ -139,7 +140,7 @@ def public_access(w):
     return bool(w and (is_operator(w) or w['plan']!='free' or w.get('trial_active')))
 def usage_period(w):
     sub=w.get('subscription')
-    return 'sub:'+str(sub['period_start']) if sub and sub['period_end']>now() else month()
+    return 'sub:'+str(sub['period_start']) if sub and w.get('subscription_active') and sub['period_start']<=now()<sub['period_end'] else month()
 def entitlements(w):
     if is_operator(w): return set(ADD)
     if w.get('trial_active') and w['plan']=='free': return {'calendar','auto_booking','change_booking','push','new_alert','unknown_alert'}
