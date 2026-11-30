@@ -1867,6 +1867,11 @@ button.inbox-entry:focus-visible { outline:2px solid var(--ds-accent, #3182f6); 
 .paid-preview-always .paid-preview-heading strong{font-size:12px;color:#236fde}
 .paid-preview-always .paid-preview-heading small{font-size:11px}
 .paid-preview-always .paid-preview-list{padding:0;max-height:40dvh;overflow-y:auto;overscroll-behavior:contain}
+/* Keep touch scrolling without the scrollbar covering purchase buttons on mobile. */
+@media(max-width:700px){
+ .paid-preview-always .paid-preview-list{scrollbar-width:none;-ms-overflow-style:none}
+ .paid-preview-always .paid-preview-list::-webkit-scrollbar{display:none;width:0;height:0}
+}
 .layout main .paid-preview-always .paid-preview-list>.paid-preview-notice{padding:7px 0}
 @media(max-width:700px){.layout main > .purchase-sticky-stack{top:var(--paid-sticky-offset,60px)}.layout main .paid-preview-always{padding:8px 10px}.paid-preview-always .paid-preview-copy{min-width:90px}.paid-preview-always .paid-preview-notice .ui-actions{margin-left:auto}}
 .layout main .paid-preview-always .paid-preview-list>.paid-preview-notice:first-child{border-top:0}
