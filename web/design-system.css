@@ -1832,7 +1832,14 @@ button.inbox-entry:focus-visible { outline:2px solid var(--ds-accent, #3182f6); 
 .sample-record.line{background:#f2f4f6;border-radius:8px;margin-block:5px;padding:10px 12px;border:0}
 .sample-record .inbox-excerpt,.sample-record .center-entry-meta{color:#64748b}
 .sample-title-row{display:flex;align-items:baseline;gap:4px;min-width:0}.sample-title-row b{min-width:0;overflow-wrap:anywhere}
-.center-workspace .center-entry.sample-record{background:#f2f4f6;border-bottom:1px solid #e2e6eb}.center-workspace .center-entry.sample-record:hover{background:#e9edf1}.center-workspace .center-entry.sample-record.selected{background:#e4e9ef;box-shadow:inset 3px 0 #97a5b4}
+.center-workspace .center-entry.sample-record{border-bottom:1px solid #e2e6eb}
+ /* Consultation list: unread state determines the surface for both sample and real records. Selection uses the existing accent rail, not a different background. */
+ .center-workspace .center-entry.is-read,.center-workspace .center-entry.is-read:is(:hover,.selected){background:var(--ds-bg,#f2f4f6)}
+ .center-workspace .center-entry.is-unread,.center-workspace .center-entry.is-unread:is(:hover,.selected){background:#fff}
+ .center-workspace .center-entry.is-unread .center-entry-title strong{font-weight:700}
+ button.inbox-entry.line.is-read,button.inbox-entry.line.is-read:is(:hover,.selected){background:#f2f4f6}
+ button.inbox-entry.line.is-unread,button.inbox-entry.line.is-unread:is(:hover,.selected){background:#fff}
+ button.inbox-entry.line:is(.is-read,.is-unread).selected{box-shadow:inset 3px 0 var(--ds-accent,#3182f6)}
 .center-workspace .center-entry.sample-record .center-avatar{background:#e3e8ee;color:#84909c}
 .sample-chat-surface{background:#f0f2f5!important}
 .inbox-detail-card .inbox-message.sample-chat-message .bubble,.center-workspace .inbox-message.sample-chat-message .bubble{background:#fafbfc;color:#25313e;border:1px solid #e0e5eb;box-shadow:none}
