@@ -102,3 +102,41 @@ def test_foreign_order_cannot_enable_subscription():
         conn.execute('UPDATE subscription SET order_id=? WHERE ws=?',(other['id'],ws))
         w=store.getw(conn,ws)
         assert not w['subscription_active'] and w['plan']=='free'
+
+
+
+def test_failed_renewal_keeps_current_subscription():
+    c=owner()
+    current=order(c,'renewal-current')
+    assert approve(c,current['id']).status_code==200
+    before=c.get('/api/billing/history').json()['subscription']
+    renewal=order(c,'renewal-failed','mini')
+    failed=c.post('/api/billing/orders/'+renewal['id']+'/sandbox-fail',json={})
+    assert failed.status_code==200 and failed.json()['status']=='failed'
+    assert approve(c,renewal['id']).status_code==409
+    assert c.get('/api/billing/history').json()['subscription']==before
+
+
+def test_expired_refund_never_extends_period():
+    c=owner()
+    current=order(c,'expired-refund')
+    assert approve(c,current['id']).status_code==200
+    with store.db(True) as conn:
+        ws=workspace_id(c,conn)
+        end=store.now()-60
+        conn.execute('UPDATE subscription SET period_end=? WHERE ws=?',(end,ws))
+    path='/api/billing/orders/'+current['id']+'/sandbox-refund'
+    for _ in range(2):
+        response=c.post(path,json={'confirmed':True})
+        assert response.status_code==200 and response.json()['status']=='refunded'
+    assert c.get('/api/billing/history').json()['subscription']['period_end']==end
+
+
+def test_unapproved_subscription_cannot_cancel_or_access_assistance():
+    c=owner()
+    current=order(c,'unapproved-subscription')
+    assert approve(c,current['id']).status_code==200
+    with store.db(True) as conn:
+        conn.execute("UPDATE checkout_order SET status='refunded' WHERE id=?",(current['id'],))
+    assert c.post('/api/billing/subscription/cancel',json={}).status_code==409
+    assert c.get('/api/billing/assistance').json()['active'] is False
