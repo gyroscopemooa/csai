@@ -1186,6 +1186,8 @@ import external_booking
 external_booking.register(app,ident)
 import booking_notifications
 booking_notifications.register(app,ident)
+import booking_message_preview
+booking_message_preview.register(app,ident)
 import staff_access
 import commerce
 import business_dashboard
