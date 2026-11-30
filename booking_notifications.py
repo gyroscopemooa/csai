@@ -244,6 +244,12 @@ def register(app,ident):
                     'email_inactive':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=0',(ws,)) if email else 0,
                     'email_expired_unverified':count('SELECT count(*) AS n FROM booking_mail_contact WHERE ws=? AND active=1 AND verified=0 AND expires<?',(ws,now())) if email else 0,
                     'email_old_records':count('SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=? AND created<?',(ws,cutoff)) if email else 0,
+                    # Old creation timestamps do not prove a job is safe to purge.
+                    # Preserve unresolved, recently attempted and unknown states.
+                    'email_old_terminal_review':count("SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=? AND created<? AND retry_after<? AND state IN ('accepted','simulated','skipped')",(ws,cutoff,cutoff)) if email else 0,
+                    'email_old_protected':count("SELECT count(*) AS n FROM booking_mail_outbox WHERE ws=? AND created<? AND (retry_after>=? OR state NOT IN ('accepted','simulated','skipped'))",(ws,cutoff,cutoff)) if email else 0,
+                    'preview_old_terminal_review':count("SELECT count(*) AS n FROM booking_message_preview WHERE ws=? AND created<? AND state IN ('simulated','skipped')",(ws,cutoff)) if preview else 0,
+                    'preview_old_protected':count("SELECT count(*) AS n FROM booking_message_preview WHERE ws=? AND created<? AND state NOT IN ('simulated','skipped')",(ws,cutoff)) if preview else 0,
                     'preview_contacts':count('SELECT count(*) AS n FROM booking_message_contact WHERE ws=?',(ws,)) if preview else 0,
                     'preview_old_records':count('SELECT count(*) AS n FROM booking_message_preview WHERE ws=? AND created<?',(ws,cutoff)) if preview else 0}
     @app.get('/api/booking-alert-history')
