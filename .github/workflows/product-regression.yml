@@ -1,7 +1,7 @@
 name: Product regression
 on:
   push:
-    branches: ['feat/product-functions', 'feat/pricing-increase-1127', 'codex/integration-1127']
+    branches: ['feat/product-functions', 'feat/pricing-increase-1127', 'codex/integration-1127', 'v2']
   pull_request:
     branches: ['main']
 permissions:
