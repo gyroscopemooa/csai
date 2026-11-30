@@ -1177,6 +1177,8 @@ import workflow_controls
 workflow_controls.register(app,ident)
 import brand_calendar
 brand_calendar.register(app,ident)
+import external_booking
+external_booking.register(app,ident)
 import staff_access
 import commerce
 import business_dashboard

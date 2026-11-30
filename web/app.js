@@ -1051,6 +1051,7 @@ const settingsStackItems=[
  ['permissions','업무별 응대 권한','업무별 자동·수동 응대 설정','settings'],
  ['appearance','채팅창 외형 및 링크','로고, 채팅 디자인, 상담 주소','message-circle'],
  ['automation','AI 자동화 위험 확인','자동화 정책 및 확인 기록','list'],
+ ['email','이메일 설정','예약 수신 주소 및 이메일 알림','mail'],
 ];
 function settingsCompany(s){
  return label('업체명',input('brand',s.brand))+
@@ -1067,11 +1068,29 @@ function settingsPermissions(s){
  return `<div class="ui-setting-list">${fields}</div>`+actionFooter([btn('권한 저장','saveModes()','primary')],
   {note:'외부 환불은 안내만 가능합니다. 예약 자동 확정에는 추가 기능 권한이 필요합니다.'});
 }
+function bookingEmailSettingsPanel(){
+ return card('예약 전용 이메일',helperText('외부 예약 플랫폼의 확인 이메일을 수신하는 전용 주소입니다. 로그인·직접 발송은 제공하지 않습니다.')+helperText('외부 예약 자동화 · 월 14,900원. 현재 수신 연동 검증 단계이며 예약 확정 및 자동 등록은 제공하지 않습니다.')+actionFooter([btn('예약 이메일 설정','openBookingEmailSettings()','primary'),btn('이메일 알림 설정',"go('alerts')")]));
+}
+async function openBookingEmailSettings(){
+ if(!has('external_booking')){CSAISetup.preview('external_booking');return;}
+ await act(async()=>{
+  const r=await api('/api/booking-email');
+  modal('예약 이메일 설정',helperText(r.received?'수신 기록이 있습니다. 자동 확정은 아직 지원하지 않습니다.':r.configured?'수신 설정 준비 · 실제 수신 테스트 필요':'Cloudflare 수신 도메인과 Worker 설정이 필요합니다.')+
+   (r.address?label('예약 수신 전용 주소',input('booking-inbound-address',r.address))+copyButton('주소 복사','booking-inbound-address'):r.configured?btn('수신 주소 생성','issueBookingEmailAddress()','primary'):'')+
+   helperText('외부 플랫폼에서 해당 주소로 예약 확인 이메일을 전달하세요. 발신처와 결제 상태는 별도 확인이 필요합니다.')+
+   '<h3>수신 처리 결과</h3>'+ (r.candidates.map(x=>'<div class="line"><strong>'+e(x.data.reference||'예약번호 미확인')+'</strong><p>'+e(x.data.reported_datetime||'예약 일시 미확인')+'</p><p>'+e(x.data.reported_status||'예약 상태 미확인')+' · '+e(x.data.reported_payment||'결제 미확인')+'</p><small>'+e(x.auth_result==='dmarc_pass'?'발신 도메인 인증 통과 · 사업자 확인 필요':'발신처 미검증')+' · 확인 대기</small></div>').join('')||emptyState('수신된 예약 정보가 없습니다.'))+
+   actionFooter([btn('새로고침',"$('.modal').remove();openBookingEmailSettings()"),btn('일정표 보기',"$('.modal').remove();go('calendar')")]));
+ });
+}
+async function issueBookingEmailAddress(){
+ await act(async()=>{await api('/api/booking-email',{});$('.modal').remove();await openBookingEmailSettings();});
+}
+
 async function settings(){
  const s=me.settings,r=await api('/api/appearance');
  const panels={
   company:settingsCompany(s),business:businessProfileCard(s),permissions:settingsPermissions(s),
-  appearance:settingsAppearance(r),automation:settingsAutomation(),
+  appearance:settingsAppearance(r),automation:settingsAutomation(),email:bookingEmailSettingsPanel(),
  };
  const panelAttributes=(id)=>`data-settings-panel="${id}"${settingsStackPage===id?'':' hidden inert'}`;
  const home=`<section class="settings-stack-panel" ${panelAttributes('root')} aria-label="설정 목록">
@@ -1816,7 +1835,7 @@ const salesBookingPlatforms=[
 function salesBookingChannels(){
   const groups=[['partner','국내 대표 예약'],['schedule','상담·서비스 예약 API'],['tour','여행·체험 예약 API'],['hotel','숙박 예약 API'],['restaurant','식당·예약 유통 API'],['event','행사·티켓 API'],['api','주문·결제 API'],['email','예약 확인 이메일']];
   const lists=groups.map(([key,title])=>'<section class="ui-section"><h3>'+e(title)+'</h3><div class="channel-list">'+salesBookingPlatforms.map((p,i)=>p[3]!==key?'':'<div class="channel-item"><span class="channel-icon" aria-hidden="true">'+uiIcon(key==='email'?'mail':'plug')+'</span><div class="channel-info"><strong>'+e(p[0])+'</strong><span>'+e(p[1])+'</span><small>'+e(p[2])+' · '+(key==='email'?'수신 연동 준비 중':'연동 준비 중')+'</small></div><button type="button" class="channel-action" onclick="salesBookingGuide('+i+')">상세 안내</button></div>').join('')+'</div></section>').join('');
-  return '<section class="channel-panel"><h2>판매·예약 채널 연동</h2><p class="channel-intro">대표 판매·예약 플랫폼을 미리 제공합니다. API를 사용할 수 있는 채널은 API를 우선 검토하고, 권한을 얻을 수 없거나 API가 없는 채널은 예약·결제 확인 이메일을 우선 사용합니다.</p><p class="channel-intro">현재 자동 검증은 준비 중이며 일정표에서 실제 결제·예약 내역을 확인한 후 수동 승인할 수 있습니다. API 제공 여부와 CS AI 연결 완료 여부는 별개입니다. 예약 상태와 실제 결제 상태는 각각 확인해야 하며, 제휴 권한이나 예약 데이터 조회 범위가 제한되는 채널은 이메일·수동 확인을 사용합니다.</p>'+lists+actionGroup({keepSize:true},btn('예약 설정',"go('booking-settings')"),btn('일정표 보기',"go('calendar')"))+'</section>';
+  return '<section class="channel-panel"><h2>판매·예약 채널 연동</h2><p class="channel-intro">대표 판매·예약 플랫폼을 미리 제공합니다. API를 사용할 수 있는 채널은 API를 우선 검토하고, 권한을 얻을 수 없거나 API가 없는 채널은 예약·결제 확인 이메일을 우선 사용합니다.</p><p class="channel-intro">현재 자동 검증은 준비 중이며 일정표에서 실제 결제·예약 내역을 확인한 후 수동 승인할 수 있습니다. API 제공 여부와 CS AI 연결 완료 여부는 별개입니다. 예약 상태와 실제 결제 상태는 각각 확인해야 하며, 제휴 권한이나 예약 데이터 조회 범위가 제한되는 채널은 이메일·수동 확인을 사용합니다.</p>'+lists+actionGroup({keepSize:true},btn('예약 설정',"go('booking-settings')"),btn('예약 이메일 설정','openBookingEmailSettings()'),btn('일정표 보기',"go('calendar')"))+'</section>';
 }
 function salesBookingGuide(i){
   const p=salesBookingPlatforms[i];if(!p)return;
