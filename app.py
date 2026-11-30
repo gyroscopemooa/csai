@@ -643,11 +643,16 @@ def inbox(kind:str='',q:str='',agent:str='all',ws=Depends(ident)):
         # Cursor is tied to the last visible customer message, not wall-clock seconds.
         for r in items:
             m=one(c,"SELECT COUNT(*) AS n,COALESCE(MAX(m.rowid),0) AS last_customer FROM message m WHERE m.ws=? AND m.thread=? AND m.role='user' AND m.created>=? AND m.rowid>COALESCE((SELECT seen FROM inbox_read WHERE ws=? AND thread=?),0)",(ws,r['id'],cutoff,ws,r['id']))
-            last=one(c,'SELECT created AS activity,rowid AS seq FROM message WHERE ws=? AND thread=? AND created>=? ORDER BY rowid DESC LIMIT 1',(ws,r['id'],cutoff))
+            last=one(c,'SELECT role,created AS activity,rowid AS seq FROM message WHERE ws=? AND thread=? AND created>=? ORDER BY rowid DESC LIMIT 1',(ws,r['id'],cutoff))
             if not r['sample'] and r['kind']!='test':r['consultation']=consultation_profile(c,w,r['id'],r['agent'])
             r['temporary']=temporary_takeover(c,ws,r['id']) if r['manual'] else None
             r['assignment']=one(c,'SELECT assignee,priority,due_date FROM inbox_assignment WHERE ws=? AND thread=?',(ws,r['id'])) or {'assignee':'','priority':'normal','due_date':''}
-            r.update(unread=0 if r['sample'] or r['kind']=='test' else m['n'],activity=last['activity'] if last else r['created'],activity_seq=last['seq'] if last else 0,paused_by=workflow_controls.paused_by(scopes,r['agent'],r['kind']))
+            paused=workflow_controls.paused_by(scopes,r['agent'],r['kind'])
+            unread=0 if r['sample'] or r['kind']=='test' else m['n']
+            running=bool(one(c,"SELECT client FROM request WHERE ws=? AND thread=? AND state='running'",(ws,r['id'])))
+            booking=(r.get('consultation') or {}).get('booking') or {}
+            attention=bool(not r['sample'] and r['kind']!='test' and (booking.get('status') in ('pending','pending_payment') or (r['status']!='resolved' and (r['status']=='pending' or ((last or {}).get('role')=='user' and not running)))))
+            r.update(unread=unread,needs_attention=attention,attention_count=unread if attention else 0,answer_running=running,last_role=(last or {}).get('role',''),activity=last['activity'] if last else r['created'],activity_seq=last['seq'] if last else 0,paused_by=paused)
         return sorted(items,key=lambda r:(r['activity'],r['activity_seq'],r['id']),reverse=True)
 @app.post('/api/inbox/{i}/read')
 def inbox_mark_read(i:str,body:dict,ws=Depends(ident)):

@@ -9,6 +9,10 @@ const CSAISetup=(()=>{
   const packs=cat.packages.filter(p=>a.has(p.id)).sort((x,y)=>y.includes.length-x.includes.length);
   for(const p of packs){if(p.includes.every(k=>covered.has(k))){a.delete(p.id);continue;}if(p.includes.some(k=>covered.has(k)))throw Error('중복 패키지를 함께 선택할 수 없습니다.');p.includes.forEach(k=>covered.add(k));}
   covered.forEach(k=>a.delete(k));
+  for(const k of [...a])if(by[k].included)a.delete(k);
+  if(a.delete('booking_alert')&&!covered.has('email'))a.add('email');
+  if(covered.has('auto_booking')||a.has('auto_booking'))a.delete('change_booking');
+  if(covered.has('external_booking')||a.has('external_booking'))a.delete('google_calendar');
   if(covered.has('naver')&&covered.has('kakao'))a.delete('channels');
   else if(a.has('channels')){if(covered.has('naver')||covered.has('kakao'))throw Error('채널 옵션과 패키지가 중복됩니다.');a.delete('naver');a.delete('kakao');}
   for(const k of [...a])for(const dep of by[k].requires||[])if(!covered.has(dep))a.add(dep);
@@ -19,7 +23,7 @@ const CSAISetup=(()=>{
  function featureSet(x){const s=new Set(x.features);if(s.has('channels')){s.delete('channels');s.add('naver');s.add('kakao');}return s;}
  function cheaper(cat,ids){
   const current=normalize(cat,ids),need=featureSet(current);let best=null;
-  const packs=cat.packages.filter(p=>p.includes.some(k=>need.has(k)));
+  const packs=cat.packages.filter(p=>!p.hidden&&p.includes.some(k=>need.has(k)));
   for(let mask=1;mask<(1<<packs.length);mask++){
    const selected=packs.filter((_,i)=>mask&(1<<i)),covered=new Set(selected.flatMap(p=>p.includes));
    const keys=[...selected.map(p=>p.id),...[...need].filter(k=>!covered.has(k))];
@@ -47,7 +51,7 @@ const CSAISetup=(()=>{
   orders:['주문과 구독 내역을 확인할 수 있습니다. 실제 결제 연동 여부는 결제 화면을 기준으로 확인하세요.','구독 구성표 열기','receipt']
  };
  const routes={widget:'channels',naver:'channels',kakao:'channels',channels:'channels',multilingual:'settings',extra_agent:'agents',design:'settings',unbrand:'settings',custom_url:'settings',domain:'channels',calendar:'calendar',auto_booking:'booking-settings',change_booking:'calendar',google_calendar:'channels',external_booking:'channels',booking_alert:'alerts',crm:'customers',quote:'customers',tasks:'customers',leads:'customers',complaints:'customers',stats:'customers',export:'customers',retention:'inbox',external_api:'developer',custom_integration:'developer',push:'alerts',email:'alerts',unknown_alert:'alerts',new_alert:'alerts',report:'alerts'};
- const descriptions={calendar:'무료 일정표에서 직접 등록하고 관리합니다.',auto_booking:'고객 상담 기반 예약 접수·등록·확정 및 변경·취소를 제공합니다.',external_booking:'예약 이메일·외부 API 자동 연동은 준비 중이며 구글 캘린더 기능은 실계정 검증이 필요합니다.',widget:'기존 홈페이지 안에 상담창을 설치합니다.',crm:'고객 문의와 업무 기록을 정리합니다.',extra_agent:'별도 상담 링크와 교육 지식을 가진 상담원을 구성합니다.',design:'채팅 테마와 색상 등 상담창 외형을 설정합니다.',new_alert:'신규 상담이 들어왔을 때 알림을 받습니다.',external_api:'구매한 기능을 서버 API로 호출합니다.'};
+ const descriptions={calendar:'무료 일정표에서 직접 등록하고 관리합니다.',auto_booking:'고객 상담 기반 예약 접수·등록·확정 및 변경·취소를 제공합니다.',external_booking:'예약 이메일 수신 및 공식 예약 내역 검증·일정 반영 기능을 개발 중입니다.',email:'월 1,000건 사업주 이메일 알림. 고객 예약 알림은 개발 중입니다.',booking_pack:'AI 예약 자동화, 외부 예약 자동화, 이메일 알림을 묶습니다.',widget:'기존 홈페이지 안에 상담창을 설치합니다.',crm:'고객 문의와 업무 기록을 정리합니다.',extra_agent:'별도 상담 링크와 교육 지식을 가진 상담원을 구성합니다.',design:'채팅 테마와 색상 등 상담창 외형을 설정합니다.',new_alert:'신규 상담이 들어왔을 때 알림을 받습니다.',external_api:'구매한 기능을 서버 API로 호출합니다.'};
  let state=null,verified=null,pendingKey='',failedKey='',serial=0;
  const storageKey=()=> 'csai-setup-v1:'+me.slug;
  const all=()=>index(cfg.catalog);
@@ -68,7 +72,7 @@ const CSAISetup=(()=>{
   if(route==='settings'&&!me.settings?.desired_work?.length)r=['여러 업종과 필요한 업무를 선택해 주세요. 선택만으로 결제되지는 않습니다.','업종·업무 설정','settings'];
   if(route==='inbox'&&me.settings?.consultation_mode==='staff')r=['직접 상담한 기록을 검토한 뒤 교육 자료로 활용할 수 있습니다. 교육 분석에는 크레딧이 필요합니다.','교육 방식 보기','education'];
   if(route==='calendar'&&has('calendar')&&!has('auto_booking'))r=['일정표를 사용 중이시네요. AI가 예약 접수까지 맡도록 구성할 수도 있습니다.','자동 예약 알아보기','auto_booking'];
-  if(route==='calendar'&&has('auto_booking')&&!has('booking_alert'))r=['자동 예약을 사용 중이시네요. 예약 안내 알림도 설정할 수 있습니다.','예약 알림 알아보기','booking_alert'];
+  if(route==='calendar'&&has('auto_booking')&&!has('booking_alert'))r=['자동 예약을 사용 중이시네요. 예약 안내 알림도 설정할 수 있습니다.','예약 알림 알아보기','email'];
   if(all()[r[2]]&&featureSet(current()).has(r[2]))return [r[0],'구독 구성표 열기','receipt'];
   return r;
  }
@@ -214,7 +218,7 @@ const CSAISetup=(()=>{
  function preview(k){
   const a=all()[k];if(!a)return;
   const demo={calendar:'11월 30일 14:00 · 샘플 예약 · 승인 대기',auto_booking:'고객: 오후 2시 가능한가요? → 예약 가능 시간 안내 → 담당자 승인 또는 자동 확정',crm:'샘플 고객 · 문의 접수 → 담당자 지정 → 처리 완료',widget:'홈페이지 방문자 → 상담창 열기 → 질문 입력',extra_agent:'기본 브랜드 상담원 / 다른 브랜드 전용 상담원',design:'상담창 테마 · 색상 · 메시지 간격 설정'}[k]||'이 기능의 적용 범위와 이용 조건을 확인한 뒤 구독 구성에 추가할 수 있습니다.';
-  modal(a.name+' 미리보기','<p>'+escape(descriptions[k]||a.name+' 기능입니다.')+'</p><div class="setup-demo"><b>가상 이용 예시</b><p>'+escape(demo)+'</p></div><p>월 '+won(a.price)+' · '+(a.local?'서비스 활성화는 구매 후 가능':'외부 연동 검증 준비 중')+'</p><p class="muted">실제 고객 데이터, 외부 서비스, AI 호출 또는 발송은 사용하지 않습니다.</p><div class="row"><button type="button" class="primary" onclick="CSAISetup.add(\''+k+'\');this.closest(\'.modal\').remove()">구독 구성에 추가</button><button type="button" onclick="this.closest(\'.modal\').remove();go(\''+(routes[k]||'pricing')+'\')">관련 페이지 보기</button></div>');
+  modal(a.name+' 미리보기','<p>'+escape((typeof bookingProductExamples!=='undefined'&&bookingProductExamples[k]?.[1])||descriptions[k]||a.name+' 기능입니다.')+'</p><div class="setup-demo"><b>가상 이용 예시</b><p>'+escape(demo)+'</p></div><p>월 '+won(a.price)+' · '+(a.local?'서비스 활성화는 구매 후 가능':'외부 연동 검증 준비 중')+'</p><p class="muted">실제 고객 데이터, 외부 서비스, AI 호출 또는 발송은 사용하지 않습니다.</p><div class="row"><button type="button" class="primary" onclick="CSAISetup.add(\''+k+'\');this.closest(\'.modal\').remove()">구독 구성에 추가</button><button type="button" onclick="this.closest(\'.modal\').remove();go(\''+(routes[k]||'pricing')+'\')">관련 페이지 보기</button></div>');
  }
  function event(ev){
   const b=ev.target.closest('[data-setup-action]');if(!b)return;

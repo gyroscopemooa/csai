@@ -31,7 +31,7 @@ class BookingPlanEntitlements(unittest.TestCase):
         self.assertTrue({'calendar','auto_booking','change_booking','external_booking','google_calendar','booking_alert'} <= entitlements(w))
         self.assertTrue(customer_booking_enabled(workspace('lite',['calendar'])))
         self.assertEqual(24900, PACK['booking_pack']['price'])
-        self.assertEqual([9900,14900,9900],[ADD[k]['price'] for k in ('auto_booking','external_booking','booking_alert')])
+        self.assertEqual([9900,14900,4900],[ADD[k]['price'] for k in ('auto_booking','external_booking','email')])
 
 if __name__=='__main__':
     unittest.main()
