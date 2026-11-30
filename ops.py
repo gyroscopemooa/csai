@@ -94,9 +94,10 @@ def own_bookings(token:str):
         w=getw(c,v['ws']);require('calendar' in entitlements(w));a=entitlements(w);s=loads(w['settings']);bs=rows(c,"SELECT * FROM booking WHERE ws=? AND visitor=? AND status NOT IN ('draft','superseded') ORDER BY start",(v['ws'],token));return {'bookings':[booking_view(b) for b in bs],'canChange':'change_booking' in a and s['modes'].get('change')!='off','requests':rows(c,'SELECT id,booking,action,start,state FROM booking_change WHERE ws=? AND visitor=? ORDER BY created DESC',(v['ws'],token))}
 
 def apply_change(c,b,r,s):
-    require(b['status']=='confirmed' and b['start']==r['original_start'],'예약 상태가 변경되었습니다. 다시 요청하세요.',409)
+    require(b['status']=='confirmed' and b['start']==r['original_start'] and datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'예약 상태가 변경되었거나 만료되었습니다. 다시 요청하세요.',409)
     if r['action']=='cancel':c.execute("UPDATE booking SET status='cancelled' WHERE id=?",(b['id'],))
     else:
+        require(b['resource'] in [item['id'] for item in s.get('resources',[{'id':'default'}])],'담당자가 변경되었습니다.',409)
         require(datetime.fromisoformat(r['start'])>datetime.now(timezone.utc) and available(c,b['ws'],r['start'],r['end'],b['id'],s['buffer'],b['resource']),'변경 시간이 이미 예약되었거나 만료되었습니다.',409)
         c.execute('UPDATE booking SET start=?,end=? WHERE id=?',(r['start'],r['end'],b['id']))
     c.execute("UPDATE booking_change SET state='approved' WHERE id=?",(r['id'],))
