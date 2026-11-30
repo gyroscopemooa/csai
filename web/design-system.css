@@ -2046,3 +2046,33 @@ button.inbox-entry.inbox-history-entry.is-unread .inbox-history-body>small:last-
  }
  .layout:is([data-route="commerce"],[data-route="customers"]) .app-card > .line:has(> .ui-button) > select + .ui-button{margin-left:auto}
 }
+
+/* Compact, explicitly aligned mobile commerce controls. */
+@media(max-width:700px){
+ .layout[data-route="commerce"] .app-card > .ui-actions.ui-actions-keep-size:has(> .ui-button:nth-child(3):last-child),
+ .layout[data-route="commerce"] .app-card > .ui-actions.ui-actions-keep-size:has(> .ui-button:nth-child(7):last-child){
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-items:stretch;
+ }
+ .layout[data-route="commerce"] .app-card > .ui-actions.ui-actions-keep-size:has(> .ui-button:nth-child(3):last-child) > .ui-button{grid-column:span 2}
+ .layout[data-route="commerce"] .app-card > .ui-actions.ui-actions-keep-size:has(> .ui-button:nth-child(7):last-child) > .ui-button{grid-column:span 3}
+ .layout[data-route="commerce"] .app-card > .ui-actions.ui-actions-keep-size:has(> .ui-button:nth-child(7):last-child) > .ui-button:nth-child(n+3):nth-child(-n+5){grid-column:span 2}
+ .layout[data-route="commerce"] .app-card > .ui-actions.ui-actions-keep-size:is(:has(> .ui-button:nth-child(3):last-child),:has(> .ui-button:nth-child(7):last-child)) > .ui-button{
+  width:100%;min-width:0;min-height:44px;height:100%;margin:0;padding:6px 3px;font-size:12px;line-height:1.35;text-align:center;white-space:normal;word-break:normal;overflow-wrap:anywhere;
+ }
+ .layout[data-route="commerce"] .app-card > .line:has(> select[id^="commerce-request-"]){
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:8px;
+ }
+ .layout[data-route="commerce"] .app-card > .line:has(> select[id^="commerce-request-"]) > :is(b,p,small){grid-column:1/-1}
+ .layout[data-route="commerce"] .app-card > .line:has(> select[id^="commerce-request-"]) > select[id^="commerce-request-"]{
+  grid-column:1;grid-row:4;width:100%;min-width:0;min-height:44px;height:44px;margin:0;padding:6px 22px 6px 6px;font-size:12px;
+ }
+ .layout[data-route="commerce"] .app-card > .line:has(> select[id^="commerce-request-"]) > .ui-button{
+  grid-row:4;width:100%;min-width:0;min-height:44px;height:44px;margin:0;padding:5px 3px;font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;
+ }
+ .layout[data-route="commerce"] .app-card > .line:has(> select[id^="commerce-request-"]) > small + .ui-button{grid-column:2}
+ .layout[data-route="commerce"] .app-card > .line:has(> select[id^="commerce-request-"]) > select + .ui-button{grid-column:3;margin:0}
+ .layout[data-route="customers"] .app-card > .line:has(> small + .ui-button.primary) > small + .ui-button.primary{
+  margin-left:auto;min-height:36px;padding:6px 10px;font-size:12px;
+ }
+ .layout[data-route="customers"] .app-card > .line:has(> small + .ui-button.primary){column-gap:12px;row-gap:8px}
+}
