@@ -1822,6 +1822,7 @@ async function openBookingAlertDefaults(agent=''){
     helperText('사용 가능한 변수: {{업체명}}, {{예약번호}}, {{예약일시}}, {{알림유형}}')+
     bookingAlertEventKeys.map(key=>label(bookingMailKinds[key],'<textarea id="booking-template-'+key+'" maxlength="300" rows="3">'+e(p.templates[key]||'')+'</textarea>')).join('')+
     actionGroup(btn('문구 미리보기','previewDefaultBookingTemplate()'))+'<div id="booking-template-preview" aria-live="polite"></div>'))+
+   actionGroup(btn('SMS 문구 초안','openBookingChannelTemplates('+JSON.stringify(agent)+',"SMS")'),btn('알림톡 문구 초안','openBookingChannelTemplates('+JSON.stringify(agent)+',"알림톡")'))+
    actionFooter([btn('저장','saveBookingAlertDefaults('+JSON.stringify(agent)+')','primary')]),{gap:'sections'}));
  });
 }
@@ -1840,6 +1841,47 @@ async function saveBookingAlertDefaults(agent=''){
  });
 }
 
+
+async function openBookingChannelTemplates(agent='',channel='SMS'){
+ await act(async()=>{
+  const r=await api('/api/booking-alert-channel-templates?agent='+enc(agent)+'&channel='+enc(channel));
+  const args=JSON.stringify(agent)+','+JSON.stringify(channel);
+  modal(channel+' 예약 문구',stack(
+   helperText('채널별 독립 문구 초안입니다. 실제 발송이나 알림톡 템플릿 심사 신청은 하지 않습니다. SMS는 실제 발송 전 길이·단가 검증이 필요합니다.')+
+   helperText('사용 가능한 변수: {{업체명}}, {{예약번호}}, {{예약일시}}, {{알림유형}}')+
+   actionGroup(btn('SMS','openBookingChannelTemplates('+JSON.stringify(agent)+',"SMS")',channel==='SMS'?'primary':'secondary'),btn('알림톡','openBookingChannelTemplates('+JSON.stringify(agent)+',"알림톡")',channel==='알림톡'?'primary':'secondary'))+
+   bookingAlertEventKeys.map(key=>label(bookingMailKinds[key],'<textarea id="booking-template-'+key+'" maxlength="300" rows="3">'+e(r.templates[key]||'')+'</textarea>')).join('')+
+   actionGroup(btn('문구 미리보기','previewDefaultBookingTemplate()'))+
+   '<div id="booking-template-preview" aria-live="polite"></div>'+
+   actionFooter([btn('돌아가기','openBookingAlertDefaults('+JSON.stringify(agent)+')'),btn('초안 저장','saveBookingChannelTemplates('+args+')','primary')]),{gap:'sections'}));
+ });
+}
+async function saveBookingChannelTemplates(agent,channel){
+ await act(async()=>{
+  await api('/api/booking-alert-channel-templates',{agent,channel,templates:bookingDefaultTemplates()});
+  toast('채널 문구 초안 저장');await openBookingChannelTemplates(agent,channel);
+ });
+}
+function bookingHistoryGraph(counts){
+ const channels=['이메일','SMS','알림톡'];
+ const buckets=channels.map(channel=>({channel,n:counts.filter(x=>x.channel===channel).reduce((sum,x)=>sum+x.total,0)}));
+ const max=Math.max(1,...buckets.map(x=>x.n));
+ return '<div class="ui-stack" aria-label="채널별 처리 기록 건수">'+buckets.map(x=>'<div><div class="row between"><strong>'+e(x.channel)+'</strong><span>'+e(x.n.toLocaleString())+'건</span></div><progress style="width:100%" aria-label="'+e(x.channel+' 처리 기록 건수')+'" value="'+x.n+'" max="'+max+'"></progress></div>').join('')+'</div>';
+}
+async function exportBookingAlertHistory(days,agent,state){
+ await act(async()=>{
+  const r=await api('/api/booking-alert-history?days='+enc(days)+'&agent='+enc(agent)+'&state='+enc(state)+'&export=true');
+  const cell=value=>{let v=String(value??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+  const lines=[['브랜드 ID','예약번호','채널','알림 유형','상태','기록 시각(UTC)'],...r.records.map(x=>[x.agent||'기본 브랜드',x.booking,x.channel,bookingMailKinds[x.kind]||x.kind,bookingMailStates[x.state]||x.state,new Date(x.created*1000).toISOString()])];
+  const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download='booking-alert-history-'+days+'days.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  if(r.truncated)toast('최근 5,000건만 다운로드했습니다. 조회 기간을 줄여 주세요.');
+ });
+}
+function bookingHistoryFailureGuide(){
+ modal('발송 실패 관리',stack(helperText('발송 거절: 공급사가 확실히 거절한 경우입니다. 연락처와 공급사 설정을 확인하세요.')+helperText('결과 확인 필요: 이미 발송되었을 수 있어 자동 재발송하지 않습니다. 공급사 기록을 먼저 확인하세요.')+helperText('수신 동의 해제, 예약 변경 또는 취소에 의해 제외된 기록은 실패가 아닙니다. 이 화면에서는 강제 재발송하지 않습니다.')+actionGroup(btn('실패 기록 조회','openBookingAlertHistory(30,"all","attention")','primary'))));
+}
+
 async function openBookingAlertHistory(days=30,agent='all',state='all'){
  await act(async()=>{
   const r=await api('/api/booking-alert-history?days='+enc(days)+'&agent='+enc(agent)+'&state='+enc(state));
@@ -1853,10 +1895,10 @@ async function openBookingAlertHistory(days=30,agent='all',state='all'){
    label('조회 기간',select('booking-history-days',[7,30,90].map(n=>[String(n),'최근 '+n+'일']),String(days)))+
    label('브랜드',select('booking-history-agent',scope,agent))+
    label('발송 상태',select('booking-history-state',stateOptions,state))+
-   actionGroup(btn('조회',"openBookingAlertHistory(Number(val('booking-history-days')),val('booking-history-agent'),val('booking-history-state'))",'primary'))+
+   actionGroup(btn('조회',"openBookingAlertHistory(Number(val('booking-history-days')),val('booking-history-agent'),val('booking-history-state'))",'primary'),btn('CSV 다운로드','exportBookingAlertHistory('+JSON.stringify(days)+','+JSON.stringify(agent)+','+JSON.stringify(state)+')'),btn('실패 관리','bookingHistoryFailureGuide()'))+
    section('booking-history-summary','발송 현황',helperText('전체 '+total.toLocaleString()+'건 · 확인 필요 '+count(['failed','rejected','uncertain']).toLocaleString()+'건 · 모의 발송 '+count(['simulated']).toLocaleString()+'건')+
-    table(['채널','상태','건수'],r.counts.map(x=>[x.channel,bookingMailStates[x.state]||x.state,x.total.toLocaleString()])))+
-   section('booking-history-records','최근 기록 (최대 100건)',helperText('접수는 실제 수신 완료를 의미하지 않습니다. 고객 연락처와 인증 정보는 표시하지 않습니다.')+
+    bookingHistoryGraph(r.counts)+table(['채널','상태','건수'],r.counts.map(x=>[x.channel,bookingMailStates[x.state]||x.state,x.total.toLocaleString()]),{numeric:[2]}))+
+   section('booking-history-records','최근 기록 (최대 100건)',helperText('접수는 실제 수신 완료를 의미하지 않습니다. 고객 연락처와 인증 정보는 표시하지 않습니다. CSV는 현재 조회 조건의 최근 5,000건까지 제공합니다.')+
     (r.records.length?r.records.map(x=>'<div class="line"><strong>'+e(x.channel+' · '+(bookingMailKinds[x.kind]||x.kind))+'</strong><small>'+e(bookingMailStates[x.state]||x.state)+'</small><p>'+e((x.agent?(names[x.agent]||'이전 브랜드'):'기본 브랜드')+' · '+x.booking)+'</p><p>'+e(new Date(x.created*1000).toLocaleString('ko-KR'))+'</p></div>').join(''):emptyState('조회된 발송 기록이 없습니다.'))),{gap:'sections'}));
  });
 }
