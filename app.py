@@ -1074,7 +1074,7 @@ def confirm(i:str,body:dict):
         if b['status']!='draft':return booking_view(b)
         if trial(c,w):require(trial_bookings_remaining(c,w)>0,'초청 체험 예약 한도를 모두 사용했습니다.',402)
         require(b['version']==s['template_version'] and b['created']>now()-1800,'예약 정보 만료 또는 양식 변경',409);require(available(c,v['ws'],b['start'],b['end'],buffer=s['buffer'],resource=b['resource']),'다른 고객이 먼저 예약했습니다.',409);require(datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'지난 일정은 확정할 수 없습니다.',409)
-        status='pending_payment' if s['payment_required'] else 'confirmed' if s['modes'].get('booking')=='auto' and 'auto_booking' in entitlements(w) else 'pending'
+        status='pending_payment' if s['payment_required'] else 'confirmed' if s['modes'].get('booking')=='auto' and 'auto_booking' in entitlements(w) and policies.status(c,v['ws'])['automation_accepted'] else 'pending'
         c.execute('UPDATE booking SET customer_ok=1,status=? WHERE id=?',(status,i));ops.event(c,v['ws'],'booking','예약 '+('확정' if status=='confirmed' else '확인 요청'),i);c.execute("UPDATE thread SET booking_context='{}' WHERE ws=? AND visitor=?",(v['ws'],v['token']));return booking_view(one(c,'SELECT * FROM booking WHERE id=?',(i,)))
 @app.get('/api/bookings')
 def bookings(ws=Depends(ident)):
