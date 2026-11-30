@@ -438,7 +438,7 @@ function shell(body){
  const demoSelector=me.demo_view?`<div class="demo-view-select"><label for="demo-view">로컬 화면 비교</label><select id="demo-view" onchange="switchDemoView(this.value)">${me.demo_view==='legacy'?'<option value="legacy" selected>기존 로컬 계정</option>':''}<option value="free" ${me.demo_view==='free'?'selected':''}>일반 무료 가입</option><option value="subscriber" ${me.demo_view==='subscriber'?'selected':''}>LITE 유료 구독 예시</option><option value="subscriber_agent" ${me.demo_view==='subscriber_agent'?'selected':''}>LITE + 추가 브랜드 상담원 예시</option><option value="developer" ${me.demo_view==='developer'?'selected':''}>개발 검수 · 기능 미리보기</option></select><small>무료 가입 화면에서 모든 공통 샘플을 실제 무료 유저와 동일하게 확인할 수 있습니다 · 실제 결제 없음</small></div>`:'';
  return `<div class="layout" data-route="${e(route)}"><aside class="app-sidebar"><div class="brand sidebar-brand">${wordmark}<button type="button" class="mobile-toggle" onclick="this.closest('aside').classList.toggle('open')" aria-label="메뉴 열기">${uiIcon('menu')}</button></div>${serviceNoticeStrip()}<div class="sidebar-tenant"><strong>${e(me.settings.brand)}</strong><small>${me.demo_view==='developer'?'개발 검수 · 판매 요금제 아님':me.demo_view==='subscriber_agent'?'LITE · 추가 브랜드 상담원 이용 중':me.operator?'운영자 계정':me.trial?'초청 체험':e(me.plan.toUpperCase()+' 요금제')}</small></div>${demoSelector}<nav aria-label="관리 메뉴"><button type="button" class="menu-order-button" onclick="editMenuOrder()">${uiIcon('list')}<span>메뉴 순서 변경</span></button><button type="button" class="menu-order-button" onclick="editQuickNav()">${uiIcon('settings')}<span>퀵바 메뉴 변경</span></button><div class="sidebar-nav-items">${sidebarNavItems()}</div></nav><div class="sidebar-bottom"><div class="usage-label"><span>남은 상담</span><b>${me.remaining.toLocaleString()}회</b></div>${progress}<div class="usage-label"><span>교육 크레딧</span><b>${me.credits.toLocaleString()} C</b></div>${me.trial?`<p class="sidebar-trial">예약 체험 ${me.trial.bookings_remaining}건 남음</p>`:''}<button type="button" class="usage-link" onclick="go('pricing')">${uiIcon('wallet')} 이용량 및 요금제</button><button type="button" class="sidebar-logout ui-button tertiary" onclick="logout()">${uiIcon('log-out')} 로그아웃</button></div></aside><main><div class="mobile-service-notice">${serviceNoticeStrip()}</div>${cfg.demo?'<div class="demo-note">개발 환경 · 실제 결제 없음 · '+(cfg.ai_connected?'실제 AI API 연결됨':'AI 응답은 로컬 규칙 기반 데모')+'</div>':''}${body}</main>${mobileQuickNav()}</div>`
 }
-function home(){return `<div class="hero"><div class="hero-inner"><div class="brand"><span class="landing-wordmark" role="img" aria-label="CS AI"><b aria-hidden="true"><i>C</i><i>S</i></b> <span aria-hidden="true"><i>A</i><i>I</i></span></span> <span class="brand-subtitle" aria-label="나의 클론 상담사"><span class="brand-typed" aria-hidden="true">나의 클론 상담사</span></span></div><span class="tag">AI 고객 상담 매니저</span><h1>나처럼 상담하는 AI</h1><p class="muted" style="font-size:15px;line-height:1.8;margin:0 0 30px">직접 교육하고, 링크 하나로 시작하세요.<br>당신의 고객 상담을 대신합니다.</p><div class="stack"><button class="google auth-button" onclick="google()"><img src="/assets/google-g.svg" alt=""><span>Google로 시작하기</span></button>${inboxDesk()?'':'<a class="ui-button secondary" href="/?desk=1#consultation-center">기존 회원 · 상담센터 바로 열기</a>'}<button class="naver auth-button" onclick="modal('준비 중','<p>네이버 로그인은 준비 중입니다.</p>')"><img src="/assets/naver-n.svg" alt=""><span>네이버로 시작하기</span></button><button class="kakao auth-button" onclick="modal('준비 중','<p>카카오 로그인은 준비 중입니다.</p>')"><img src="/assets/kakao-talk.svg" alt=""><span>카카오로 시작하기</span></button></div><p class="muted" style="margin-top:24px">개발 환경 · 운영 약관 및 개인정보처리방침은 출시 전 확정</p></div></div>${landingAudience()}${landingBenefits()}${landingUnification()}${landingOwnerLetter()}`}
+function home(){return `<div class="hero"><div class="hero-inner"><div class="brand"><span class="landing-wordmark" role="img" aria-label="CS AI"><b aria-hidden="true"><i>C</i><i>S</i></b> <span aria-hidden="true"><i>A</i><i>I</i></span></span> <span class="brand-subtitle" aria-label="나의 클론 상담사"><span class="brand-typed" aria-hidden="true">나의 클론 상담사</span></span></div><span class="tag">AI 고객 상담 매니저</span><h1>나처럼 상담하는 AI</h1><p class="muted" style="font-size:15px;line-height:1.8;margin:0 0 30px">직접 교육하고, 링크 하나로 시작하세요.<br>당신의 고객 상담을 대신합니다.</p><div class="stack"><button class="google auth-button" onclick="google()"><img src="/assets/google-g.svg" alt=""><span>Google로 시작하기</span></button><button class="naver auth-button" onclick="modal('준비 중','<p>네이버 로그인은 준비 중입니다.</p>')"><img src="/assets/naver-n.svg" alt=""><span>네이버로 시작하기</span></button><button class="kakao auth-button" onclick="modal('준비 중','<p>카카오 로그인은 준비 중입니다.</p>')"><img src="/assets/kakao-talk.svg" alt=""><span>카카오로 시작하기</span></button></div><p class="muted" style="margin-top:24px">개발 환경 · 운영 약관 및 개인정보처리방침은 출시 전 확정</p></div></div>${landingAudience()}${landingBenefits()}${landingUnification()}${landingOwnerLetter()}`}
 
 function landingAudience(){
  return `<section class="landing-audience" aria-labelledby="landing-audience-title"><div class="landing-audience-inner"><p class="landing-benefits-kicker">BUILT FOR YOU</p><h2 id="landing-audience-title"><span>프리랜서를 위한.</span><span>자영업자를 위한.</span><span>온라인 사업자를 위한.</span></h2><p class="landing-audience-copy">혼자 일해도, 혼자 상담할 필요는 없으니까.</p></div></section>`
@@ -447,12 +447,12 @@ function landingOwnerLetter(){
  return `<section class="landing-owner-letter" aria-labelledby="landing-owner-title"><div class="landing-owner-letter-inner"><p class="landing-benefits-kicker">TO. 사장님께</p><h2 id="landing-owner-title">사장님도 퇴근할 수 있도록.</h2><div class="landing-owner-copy"><p>고객의 문의에 답하느라 하루를 보내는 사장님께.</p><p>이제 상담은 당신의 클론에게 맡기고,<br>당신의 사업과 일상에 집중하세요.</p></div><button type="button" class="landing-owner-action" onclick="google()">나의 클론 상담사 만들기</button></div></section>`
 }
 function loginRoute(){return location.pathname==='/'&&new URLSearchParams(location.search).get('view')==='login';}
-function google(){if(inboxDesk())sessionStorage.setItem('csai-desk-return','1');location.href='/?view=login';}
-function startGoogleLogin(){
- if(cfg.google_configured){location.href='/auth/google';return;}
- modal('Google 로그인 준비 중',helperText('Google 로그인 설정을 확인하고 있습니다.'));
+function google(){
+ if(cfg.google_configured){if(inboxDesk())sessionStorage.setItem('csai-desk-return','1');location.href='/auth/google';return;}
+ const localDemo=cfg.demo&&!cfg.shared_test&&['127.0.0.1','localhost'].includes(location.hostname);
+ modal('Google 로그인 연결 필요',helperText(localDemo?'로컬 .env에 Google OAuth 설정이 필요합니다. 실제 Google 로그인과 별개로 개발용 계정에서 화면을 검수할 수 있습니다.':'Google 로그인 연결 설정이 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.')+(localDemo?'<p><a class="ui-button secondary" href="/auth/demo">로컬 테스트 계정으로 시작</a></p>':''));
 }
-async function logout(){await act(async()=>{const id=localStorage.getItem('csai-push-id');if(id){await api('/api/push/'+enc(id),undefined,'DELETE');const reg=await navigator.serviceWorker?.getRegistration('/');const sub=await reg?.pushManager.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem('csai-push-id')}await api('/api/logout',{});location.replace('/?view=login')})}
+async function logout(){await act(async()=>{const id=localStorage.getItem('csai-push-id');if(id){await api('/api/push/'+enc(id),undefined,'DELETE');const reg=await navigator.serviceWorker?.getRegistration('/');const sub=await reg?.pushManager.getSubscription();if(sub)await sub.unsubscribe();localStorage.removeItem('csai-push-id')}await api('/api/logout',{});location.replace('/')})}
 function profileAvailable(s){const p=s.chat_profile||{};return !!(p.title||p.message||p.photo||p.links?.length||p.contacts?.length)}
 function profileContacts(p){
  return (p.contacts||[]).filter(c=>c.name&&c.value).map(c=>{
@@ -3233,21 +3233,6 @@ function flowNotice(message,tone='info'){
 function flowActions(primary,secondary=''){
  return `<div class="ui-flow-actions">${primary}${secondary}</div>`;
 }
-function loginScreen(){
- const providerButton=(name,kind,action)=>`<button type="button" class="ui-button secondary ui-auth-provider" data-provider="${kind}" onclick="${e(action)}">
-  <img src="/assets/${kind}.svg" alt=""><span>${e(name)}</span></button>`;
- return flowScreen('login-title','CS AI 시작하기','Google 계정으로 로그인하세요. 처음이라면 같은 과정에서 계정이 생성됩니다.',
-  `<div class="ui-flow-body">
-   ${flowActions(providerButton('Google로 계속하기','google-g','startGoogleLogin()'))}
-   <div class="ui-auth-unavailable">${providerButton('네이버 로그인 안내','naver-n',"modal('준비 중',helperText('네이버 로그인은 준비 중입니다.'))")}
-    ${providerButton('카카오 로그인 안내','kakao-talk',"modal('준비 중',helperText('카카오 로그인은 준비 중입니다.'))")}</div>
-   ${cfg.demo?flowNotice('개발 환경에서 서비스 연결을 점검하고 있습니다.','development'):''}
-   <nav class="ui-flow-links" aria-label="로그인 관련 정책">
-    <a href="/policies/terms" target="_blank" rel="noopener">서비스 이용약관</a><a href="/policies/privacy" target="_blank" rel="noopener">개인정보처리방침</a>
-   </nav>
-   <a class="ui-flow-return" href="/">홈으로 돌아가기</a>
-  </div>`,'login-screen');
-}
 function consentScreen(){
  const rows=requiredPolicies.map(([key,name])=>`<li class="ui-confirm-row">
   ${checkbox('policy-'+key,name,{hint:'(필수)'})}
@@ -3327,14 +3312,9 @@ function showPartnerInvite(){
 }
 const oldRender=render;
 render=async function(){
- const onLogin=loginRoute();
- $('#app-design-system').media=me||onLogin?'all':'not all';
+ if(loginRoute()){const url=new URL(location.href);url.searchParams.delete('view');history.replaceState(null,'',url.pathname+url.search+url.hash);}
+ $('#app-design-system').media=me?'all':'not all';
  if(me&&!me.policy?.accepted){$('#app').innerHTML=consentScreen();return;}
- if(onLogin){
-  if(me){location.replace('/#dashboard');return;}
-  $('#app').innerHTML=loginScreen();
-  return;
- }
  await oldRender();
  if(me)showPartnerInvite();
 };
