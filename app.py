@@ -71,7 +71,11 @@ async def guard(req,call_next):
         if req.method in ['POST','PATCH','DELETE','PUT']:
             origin=req.headers.get('origin')
             if origin and origin!=allowed_origin:return Response('Origin rejected',403)
-            if int(req.headers.get('content-length','0') or 0)>8_000_000:return Response('Payload too large',413)
+            lengths=req.headers.getlist('content-length')
+            if lengths:
+                length=lengths[0]
+                if len(lengths)!=1 or not re.fullmatch(r'[0-9]{1,20}',length):return Response('Invalid content length',400)
+                if int(length)>8_000_000:return Response('Payload too large',413)
         res=await call_next(req)
         res.headers['X-Content-Type-Options']='nosniff';res.headers['Referrer-Policy']='no-referrer';res.headers['Cache-Control']='no-store'
         if not req.url.path.startswith('/widget/'):res.headers['X-Frame-Options']='SAMEORIGIN'
@@ -294,7 +298,8 @@ def files(agent:str='',ws=Depends(ident)):
 def upload(body:dict,ws=Depends(ident)):
     try:
         name=bounded(body['name'],200);raw=base64.b64decode(body['data'],validate=True);t,ims,sha=ai.extract(name,raw)
-    except Exception as e:fail(422,'파일 분석 실패: '+str(e)[:200])
+    except HTTPException:raise
+    except Exception:fail(422,'파일 분석 실패. 지원하는 파일 형식과 내용을 확인하세요.')
     with db(True) as c:
         agent=body.get('agent','');branding.owned_agent(c,getw(c,ws),agent)
         if agent:sha=hashlib.sha256((agent+':'+sha).encode()).hexdigest()
@@ -573,9 +578,10 @@ def chat(body:dict):
                 c.execute('INSERT INTO unknown VALUES(?,?,?,?,?,?)',(uid(),ws,tid,msg,'open',now()));c.execute('UPDATE thread SET status=\'pending\' WHERE id=?',(tid,))
             c.execute('UPDATE thread SET booking_context=? WHERE id=?',(dump(r.get('bookingData',{})),tid))
             r['remaining']=remaining(c,getw(c,ws));r['demo']=not bool(ai.KEY);record_usage(c,ws,'chat',ai.CHAT,r,v.get('agent',''));c.execute('UPDATE request SET state=\'done\',result=? WHERE ws=? AND thread=? AND client=?',(dump(r),*key))
-    except Exception:
+    except Exception as exc:
         import logging
-        logging.getLogger(__name__).exception('Chat persistence failed')
+        # Database/provider exception strings can contain customer content.
+        logging.getLogger(__name__).error('Chat persistence failed: %s',type(exc).__name__)
         try:replay=abort_chat_request(key,p,kind)
         except Exception:fail(503,'상담 저장 및 사용량 정산을 확인하지 못했습니다. 관리자 확인이 필요합니다.')
         if replay is not None:return replay
