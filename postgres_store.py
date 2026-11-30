@@ -52,9 +52,13 @@ class Connection:
                 cur.execute("SELECT ordinal_position,column_name,data_type,is_nullable,column_default,0 FROM information_schema.columns WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",(SCHEMA,m.group(1)))
                 return [tuple(r.values()) if isinstance(r,dict) else r for r in cur.fetchall()]
         if "FROM sqlite_master" in sql:
-            if sql!="SELECT name FROM sqlite_master WHERE type='table' AND name='subscription'":
-                raise ValueError('Unsupported SQLite metadata query')
-            return self.raw.execute("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=%s AND table_name='subscription'",(SCHEMA,))
+            fixed=re.fullmatch(r"SELECT name FROM sqlite_master WHERE type='table' AND name='([a-z_][a-z_0-9]*)'",sql)
+            allowed={'subscription','booking_mail_outbox','booking_message_preview'}
+            if fixed and not args:name=fixed.group(1)
+            elif sql=="SELECT name FROM sqlite_master WHERE type='table' AND name=?" and len(args)==1:name=args[0]
+            else:raise ValueError('Unsupported SQLite metadata query')
+            if name not in allowed:raise ValueError('Unsupported SQLite metadata table')
+            return self.raw.execute("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=%s AND table_name=%s",(SCHEMA,name))
         q=translate(sql)
         cur=self.raw.execute(q,tuple(args)) if args else self.raw.execute(q)
         m=re.match(r'\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z_0-9]*)\s*\(',sql,re.I)
