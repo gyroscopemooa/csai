@@ -1079,7 +1079,9 @@ def confirm(i:str,body:dict):
 @app.get('/api/bookings')
 def bookings(ws=Depends(ident)):
     with db() as c:
-        w=getw(c,ws);require('calendar' in entitlements(w));return [booking_view(b)|{'consultation_thread':booking_consultation_thread(c,w,b['visitor']),'sample':bool(one(c,"SELECT id FROM demo_sample_entity WHERE ws=? AND kind='booking' AND id=?",(ws,b['id']))),'sample_thread':(one(c,'SELECT id FROM thread WHERE ws=? AND visitor=?',(ws,b['visitor'])) or {}).get('id') if one(c,"SELECT id FROM demo_sample_entity WHERE ws=? AND kind='booking' AND id=?",(ws,b['id'])) else None} for b in rows(c,'SELECT * FROM booking WHERE ws=? AND status NOT IN (\'draft\',\'superseded\') ORDER BY start',(ws,))]
+        w=getw(c,ws);require('calendar' in entitlements(w))
+        items=rows(c,"SELECT b.*, EXISTS(SELECT 1 FROM demo_sample_entity d WHERE d.ws=b.ws AND d.kind='booking' AND d.id=b.id) AS is_sample, t.id AS linked_thread FROM booking b LEFT JOIN thread t ON t.ws=b.ws AND t.visitor=b.visitor WHERE b.ws=? AND b.status NOT IN ('draft','superseded') ORDER BY b.start",(ws,))
+        return [booking_view(b)|{'consultation_thread':b['linked_thread'] if b['linked_thread'] and thread_accessible(c,w,b['linked_thread']) else None,'sample':bool(b['is_sample']),'sample_thread':b['linked_thread'] if b['is_sample'] else None} for b in items]
 @app.post('/api/bookings')
 def manual_booking(body:dict,ws=Depends(ident)):
     with db(True) as c:
