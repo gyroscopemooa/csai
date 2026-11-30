@@ -1878,6 +1878,17 @@ async function exportBookingAlertHistory(days,agent,state){
   if(r.truncated)toast('최근 5,000건만 다운로드했습니다. 조회 기간을 줄여 주세요.');
  });
 }
+
+async function openBookingAlertRetention(){
+ await act(async()=>{
+  const r=await api('/api/booking-alert-retention');
+  modal('예약 알림 데이터 보관 현황',stack(
+   helperText('현재 조회·검토용입니다. 기존 데이터는 자동 삭제하지 않습니다. 90일은 정리 검토 기준이며 확정된 보관 기간이 아닙니다.')+
+   table(['항목','건수'],[['등록된 이메일 연락처',r.email_contacts],['수신 해제 이메일 연락처',r.email_inactive],['인증 만료·미확인 이메일',r.email_expired_unverified],['90일 이전 이메일 발송 기록',r.email_old_records],['모의 문자·알림톡 연락처',r.preview_contacts],['90일 이전 모의 기록',r.preview_old_records]].map(([name,n])=>[name,n.toLocaleString()]),{numeric:[1]})+
+   helperText('예약 원본, 결제 기록과 사용량 원장은 이 화면의 정리 대상이 아닙니다. 연락처와 인증 링크는 표시하지 않습니다.')+
+   actionGroup(btn('발송 기록 돌아가기','openBookingAlertHistory()'))));
+ });
+}
 function bookingHistoryFailureGuide(){
  modal('발송 실패 관리',stack(helperText('발송 거절: 공급사가 확실히 거절한 경우입니다. 연락처와 공급사 설정을 확인하세요.')+helperText('결과 확인 필요: 이미 발송되었을 수 있어 자동 재발송하지 않습니다. 공급사 기록을 먼저 확인하세요.')+helperText('수신 동의 해제, 예약 변경 또는 취소에 의해 제외된 기록은 실패가 아닙니다. 이 화면에서는 강제 재발송하지 않습니다.')+actionGroup(btn('실패 기록 조회','openBookingAlertHistory(30,"all","attention")','primary'))));
 }
@@ -1895,7 +1906,7 @@ async function openBookingAlertHistory(days=30,agent='all',state='all'){
    label('조회 기간',select('booking-history-days',[7,30,90].map(n=>[String(n),'최근 '+n+'일']),String(days)))+
    label('브랜드',select('booking-history-agent',scope,agent))+
    label('발송 상태',select('booking-history-state',stateOptions,state))+
-   actionGroup(btn('조회',"openBookingAlertHistory(Number(val('booking-history-days')),val('booking-history-agent'),val('booking-history-state'))",'primary'),btn('CSV 다운로드','exportBookingAlertHistory('+JSON.stringify(days)+','+JSON.stringify(agent)+','+JSON.stringify(state)+')'),btn('실패 관리','bookingHistoryFailureGuide()'))+
+   actionGroup(btn('조회',"openBookingAlertHistory(Number(val('booking-history-days')),val('booking-history-agent'),val('booking-history-state'))",'primary'),btn('CSV 다운로드','exportBookingAlertHistory('+JSON.stringify(days)+','+JSON.stringify(agent)+','+JSON.stringify(state)+')'),btn('실패 관리','bookingHistoryFailureGuide()'),btn('보관 현황','openBookingAlertRetention()'))+
    section('booking-history-summary','발송 현황',helperText('전체 '+total.toLocaleString()+'건 · 확인 필요 '+count(['failed','rejected','uncertain']).toLocaleString()+'건 · 모의 발송 '+count(['simulated']).toLocaleString()+'건')+
     bookingHistoryGraph(r.counts)+table(['채널','상태','건수'],r.counts.map(x=>[x.channel,bookingMailStates[x.state]||x.state,x.total.toLocaleString()]),{numeric:[2]}))+
    section('booking-history-records','최근 기록 (최대 100건)',helperText('접수는 실제 수신 완료를 의미하지 않습니다. 고객 연락처와 인증 정보는 표시하지 않습니다. CSV는 현재 조회 조건의 최근 5,000건까지 제공합니다.')+
