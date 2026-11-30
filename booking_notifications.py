@@ -146,13 +146,15 @@ def register(app,ident):
         require(type(hours) is int and hours in ALERT_HOURS,'알림 시간 오류',422)
         with db(True) as c:
             policy_access(c,ws,agent,i)
-            old=alert_policy(c,ws,agent,i)
             selected=[x for x in ALERT_EVENTS if x in events]
             c.execute('INSERT INTO booking_alert_policy VALUES(?,?,?,?,?) ON CONFLICT(ws,agent,booking) DO UPDATE SET events=excluded.events,hours=excluded.hours',(ws,agent,i,json.dumps(selected),hours))
             # Discard only unsent jobs disabled by the new policy. Never replay past transitions.
             for kind in ALERT_EVENTS:
                 if kind not in selected:
                     c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE ws=? AND agent=? AND booking=? AND kind=? AND state='queued'",(ws,agent,i,kind))
+                    if one(c,"SELECT name FROM sqlite_master WHERE type='table' AND name='booking_message_preview'"):
+                        c.execute("UPDATE booking_message_preview SET state='skipped' WHERE ws=? AND agent=? AND booking=? AND kind=? AND state='queued'",(ws,agent,i,kind))
+            c.execute("UPDATE booking_mail_outbox SET retry_after=0 WHERE ws=? AND agent=? AND booking=? AND kind='reminder' AND state='queued'",(ws,agent,i))
             return alert_policy(c,ws,agent,i)
     @app.get('/api/booking-notifications/{i}')
     def admin_status(i:str,agent:str='',ws=Depends(ident)):
