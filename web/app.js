@@ -1797,11 +1797,20 @@ function bookingAlertPrice(channel){
 }
 async function openCustomerBookingAlerts(id,agent=''){
  const args=JSON.stringify(id)+','+JSON.stringify(agent);
+ await act(async()=>{
+ const suffix=enc(id)+'?agent='+enc(agent);
+ const [email,preview]=await Promise.all([
+  has('email')?api('/api/booking-notifications/'+suffix):null,
+  localBookingMessagePreview()?api('/api/booking-message-preview/'+suffix):null
+ ]);
+ const logs=[...(email?.deliveries||[]).map(x=>({...x,channel:'이메일'})),...Object.entries(preview?.channels||{}).flatMap(([channel,v])=>(v.deliveries||[]).map(x=>({...x,channel})))].sort((a,b)=>b.created-a.created).slice(0,30);
+ const history=logs.map(x=>'<div class="line"><strong>'+e(x.channel+' · '+(bookingMailKinds[x.kind]||x.kind))+'</strong><small>'+e(bookingMailStates[x.state]||x.state)+'</small><p>'+e(new Date(x.created*1000).toLocaleString('ko-KR'))+'</p></div>').join('');
  modal('고객 예약 알림',stack(
   helperText('예약 접수·확정·변경·취소 및 방문 24시간 전 안내를 예약별로 설정합니다. 채널마다 고객 수신 동의와 연락처 확인이 필요합니다.')+
   section('booking-alert-email','이메일',helperText('월 4,900원 · 월 1,000건 포함 · 추가 '+bookingAlertPrice('이메일')+'. 주소 확인 메일과 사업주 알림도 같은 한도를 사용합니다.')+actionGroup(has('email')?btn('이메일 설정','openCustomerBookingMail('+args+')','primary'):btn('이메일 이용권 안내',"$('.modal')?.remove();go('alerts')")))+
   ['SMS','알림톡'].map((channel,i)=>section('booking-alert-channel-'+i,channel,helperText(bookingAlertPrice(channel)+' · 별도 건별 충전')+helperText(localBookingMessagePreview()?'로컬 모의 발송 · 실제 발송 및 차감 없음':'고객용 실제 발송 연동 준비 중')+(localBookingMessagePreview()?actionGroup(btn(channel+' 설정','openCustomerBookingMessage('+args+','+JSON.stringify(channel)+')')):''))).join('')+
-  actionGroup(btn('충전 요금 확인','openMessageRecharge()')),{gap:'sections'}));
+  actionGroup(btn('충전 요금 확인','openMessageRecharge()'))+section('booking-alert-history','통합 발송 기록',helperText('최근 등록된 연락처의 이메일과 문자·알림톡 발송 기록입니다. 모의 발송은 실제 전송이 아닙니다.')+(history||emptyState('발송 기록이 없습니다.'))),{gap:'sections'}));
+ });
 }
 async function openCustomerBookingMessage(id,agent,channel){
  if(!localBookingMessagePreview()||!['SMS','알림톡'].includes(channel))return;
