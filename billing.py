@@ -178,6 +178,10 @@ def checkout_confirm(i:str,ws=Depends(ident)):
         require(r['status']=='pending' and (r['kind']=='assistance' or r['created']>now()-1800),'주문 만료 또는 취소',409);x=loads(r['items']);w=getw(c,ws)
         if r['kind']=='subscription':
             sub=one(c,'SELECT * FROM subscription WHERE ws=?',(ws,));start=now();end=next_month(start)
+            # A late confirmation of an older checkout must not overwrite a newer subscription.
+            if sub:
+                newer=one(c,'SELECT old.id FROM checkout_order old JOIN checkout_order pending ON pending.ws=old.ws WHERE old.ws=? AND old.id=? AND pending.id=? AND old.rowid>pending.rowid',(ws,sub['order_id'],i))
+                require(not newer,'더 최근에 승인된 구독이 있습니다. 이전 주문은 승인할 수 없습니다.',409)
             if sub and sub['period_end']>start:
                 # same-cycle upgrades retain used quota; no real proration in sandbox.
                 start,end=sub['period_start'],sub['period_end']
@@ -206,6 +210,7 @@ def checkout_cancel(i:str,ws=Depends(ident)):
 def subscription_cancel(ws=Depends(ident)):
     require(DEMO,'실제 구독 서비스 미연결');
     with db(True) as c:
+        require(sandbox_allowed(c,getw(c,ws)),'테스트 권한 필요',403)
         require(one(c,'SELECT ws FROM subscription WHERE ws=? AND period_end>?',(ws,now())),'활성 테스트 구독 없음',409);c.execute('UPDATE subscription SET cancel_at_end=1 WHERE ws=?',(ws,))
     return {'ok':True}
 @app.get('/api/billing/history')
