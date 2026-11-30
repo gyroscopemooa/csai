@@ -3,7 +3,7 @@ Claims are serialized in SQLite; ambiguous delivery stays failed for operator re
 """
 from store import *
 import httpx
-ALLOWED={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','manual_message':'new_alert','new':'new_alert','report':'report'}
+ALLOWED={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','external_booking_review':'external_booking','manual_message':'new_alert','new':'new_alert','report':'report'}
 
 MONTHLY_EMAIL_LIMIT=1000
 

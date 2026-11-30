@@ -6,8 +6,8 @@ from fastapi.responses import FileResponse
 from app import app,ident,require
 from store import *
 
-EVENT_RIGHTS={'handoff':'new_alert','handoff_urgent':'new_alert','manual_message':'new_alert','unanswered':'new_alert','new':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','report':'report','work':'tasks'}
-EVENT_LABELS={'handoff':'담당자 연결 요청','handoff_urgent':'긴급 담당자 확인 요청','manual_message':'직접 상담에 새 메시지','unanswered':'미답변 상담 확인','new':'신규 고객 상담','unknown':'미학습 질문 확인','booking':'예약 관련 알림','brand_booking':'브랜드 예약 관련 알림','report':'업무 보고서','work':'업무 요청 확인'}
+EVENT_RIGHTS={'handoff':'new_alert','handoff_urgent':'new_alert','manual_message':'new_alert','unanswered':'new_alert','new':'new_alert','unknown':'unknown_alert','booking':'calendar','brand_booking':'calendar','external_booking_review':'external_booking','report':'report','work':'tasks'}
+EVENT_LABELS={'handoff':'담당자 연결 요청','handoff_urgent':'긴급 담당자 확인 요청','manual_message':'직접 상담에 새 메시지','unanswered':'미답변 상담 확인','new':'신규 고객 상담','unknown':'미학습 질문 확인','booking':'예약 관련 알림','brand_booking':'브랜드 예약 관련 알림','external_booking_review':'외부 예약 확인 요청','report':'업무 보고서','work':'업무 요청 확인'}
 def allowed_kinds(rights):
     return [k for k,v in EVENT_RIGHTS.items() if v in rights]
 def preferences(c,sub):
@@ -15,7 +15,7 @@ def preferences(c,sub):
     return {'kinds':loads(r['kinds']),'silent':bool(r['silent'])} if r else {'kinds':list(EVENT_RIGHTS),'silent':False}
 def payload(event,silent=False):
     kind=event.get('kind','')
-    return {'title':'CS AI · '+EVENT_LABELS.get(kind,'업무 알림'),'body':'관리자 화면에서 확인하세요.','kind':kind,'event':event['id'],'silent':bool(silent),'route':'inbox' if kind in ('handoff','handoff_urgent','manual_message','unanswered','new','unknown') else 'calendar' if kind in ('booking','brand_booking') else 'alerts'}
+    return {'title':'CS AI · '+EVENT_LABELS.get(kind,'업무 알림'),'body':'관리자 화면에서 확인하세요.','kind':kind,'event':event['id'],'silent':bool(silent),'route':'inbox' if kind in ('handoff','handoff_urgent','manual_message','unanswered','new','unknown') else 'calendar' if kind in ('booking','brand_booking','external_booking_review') else 'alerts'}
 HOSTS={'fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com'}
 
 def init_push():
