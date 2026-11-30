@@ -42,7 +42,7 @@ ASSIST_FEES = CAT['assistance']['fees']
 ASSIST_DISCOUNTS = CAT['assistance']['discounts']
 
 def assist_active(c, ws):
-    return bool(one(c, "SELECT s.ws FROM subscription s JOIN checkout_order o ON o.id=s.order_id AND o.ws=s.ws WHERE s.ws=? AND s.period_end>? AND o.status='paid'", (ws, now())))
+    return bool(getw(c,ws).get('subscription_active'))
 
 @app.get('/api/billing/assistance')
 def assist_options(ws=Depends(ident)):
@@ -140,7 +140,7 @@ def checkout_quote(body:dict,ws=Depends(ident)):
     k,i,n=quote(body);result={'kind':k,'items':i,'amount':n,'currency':'KRW','sandbox':True}
     if k=='subscription':
         with db() as c:
-            w=getw(c,ws);sub=one(c,'SELECT * FROM subscription WHERE ws=? AND period_end>?',(ws,now()))
+            w=getw(c,ws);sub=w.get('subscription') if w.get('subscription_active') else None
             previous=one(c,"SELECT amount FROM checkout_order WHERE id=? AND ws=? AND status='paid'",(sub['order_id'],ws)) if sub else None
             old=previous['amount'] if previous else (PLAN[w['plan']]['price']+normalize_addons(loads(w['addons']))[1]+max(0,brand_quantity(w)-1)*ADD['extra_agent']['price'] if w['plan']!='free' else 0)
             delta=n-old
@@ -182,7 +182,7 @@ def checkout_confirm(i:str,ws=Depends(ident)):
             if sub:
                 newer=one(c,'SELECT old.id FROM checkout_order old JOIN checkout_order pending ON pending.ws=old.ws WHERE old.ws=? AND old.id=? AND pending.id=? AND old.rowid>pending.rowid',(ws,sub['order_id'],i))
                 require(not newer,'더 최근에 승인된 구독이 있습니다. 이전 주문은 승인할 수 없습니다.',409)
-            if sub and sub['period_end']>start:
+            if sub and w.get('subscription_active') and sub['period_start']<=start<sub['period_end']:
                 # same-cycle upgrades retain used quota; no real proration in sandbox.
                 start,end=sub['period_start'],sub['period_end']
             else:
@@ -211,7 +211,7 @@ def subscription_cancel(ws=Depends(ident)):
     require(DEMO,'실제 구독 서비스 미연결');
     with db(True) as c:
         require(sandbox_allowed(c,getw(c,ws)),'테스트 권한 필요',403)
-        require(one(c,'SELECT ws FROM subscription WHERE ws=? AND period_end>?',(ws,now())),'활성 테스트 구독 없음',409);c.execute('UPDATE subscription SET cancel_at_end=1 WHERE ws=?',(ws,))
+        require(getw(c,ws).get('subscription_active'),'활성 테스트 구독 없음',409);c.execute('UPDATE subscription SET cancel_at_end=1 WHERE ws=?',(ws,))
     return {'ok':True}
 @app.get('/api/billing/history')
 def history(ws=Depends(ident)):
@@ -240,7 +240,7 @@ def sandbox_refund(i:str,body:dict,ws=Depends(ident)):
         if row['kind']=='subscription':
             sub=one(c,'SELECT * FROM subscription WHERE ws=?',(ws,))
             require(sub and sub['order_id']==i,'현재 구독의 최신 주문만 자동 테스트 환불할 수 있습니다.',409)
-            c.execute('UPDATE subscription SET period_end=?,cancel_at_end=1 WHERE ws=?',(now(),ws))
+            c.execute('UPDATE subscription SET period_end=?,cancel_at_end=1 WHERE ws=?',(min(now(),sub['period_end']),ws))
             c.execute("UPDATE workspace SET plan='free',addons='[]',enabled=0,free_used=1 WHERE id=?",(ws,))
         elif row['kind']=='education':
             n=items['quantity']
