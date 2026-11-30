@@ -21,6 +21,7 @@ def init():
         CREATE TABLE IF NOT EXISTS booking_mail_optin_log(id TEXT PRIMARY KEY,ws TEXT NOT NULL,booking TEXT NOT NULL,recipient_hash TEXT NOT NULL,created INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS booking_mail_optin_recent ON booking_mail_optin_log(recipient_hash,created);
         CREATE TABLE IF NOT EXISTS booking_alert_defaults(ws TEXT PRIMARY KEY REFERENCES workspace(id),events TEXT NOT NULL,hours INTEGER NOT NULL,templates TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS booking_alert_channel_templates(ws TEXT NOT NULL,agent TEXT NOT NULL,channel TEXT NOT NULL,templates TEXT NOT NULL,PRIMARY KEY(ws,agent,channel));
         CREATE TABLE IF NOT EXISTS booking_alert_brand_defaults(ws TEXT NOT NULL,agent TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,templates TEXT NOT NULL,PRIMARY KEY(ws,agent));
         CREATE INDEX IF NOT EXISTS booking_mail_history ON booking_mail_outbox(ws,created);
         CREATE TABLE IF NOT EXISTS booking_alert_policy(ws TEXT NOT NULL,agent TEXT NOT NULL,booking TEXT NOT NULL,events TEXT NOT NULL,hours INTEGER NOT NULL,PRIMARY KEY(ws,agent,booking));
@@ -44,6 +45,11 @@ def default_job_scope(table,agent):
     scope=" AND NOT EXISTS (SELECT 1 FROM booking_alert_policy p WHERE p.ws="+table+".ws AND p.agent="+table+".agent AND p.booking="+table+".booking)"
     if agent:return scope+" AND agent=?",(agent,)
     return scope+" AND NOT EXISTS (SELECT 1 FROM booking_alert_brand_defaults d WHERE d.ws="+table+".ws AND d.agent="+table+".agent)",()
+
+def channel_templates(c,ws,agent,channel):
+    p=one(c,'SELECT templates FROM booking_alert_channel_templates WHERE ws=? AND agent=? AND channel=?',(ws,agent,channel))
+    if not p and agent:p=one(c,'SELECT templates FROM booking_alert_channel_templates WHERE ws=? AND agent=? AND channel=?',(ws,'',channel))
+    return json.loads(p['templates']) if p else dict(DEFAULT_TEMPLATES)
 
 def render_template(template,values):
     return re.sub(r'\{\{([^{}]+)\}\}',lambda m:values.get(m.group(1),m.group(0)),template)
@@ -173,8 +179,23 @@ def register(app,ident):
             from branding import owned_agent
             owned_agent(c,getw(c,ws),agent)
             require(not one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',(ws,agent)),'보관된 브랜드',403)
+    @app.get('/api/booking-alert-channel-templates')
+    def get_channel_templates(agent:str='',channel:str='SMS',ws=Depends(ident)):
+        require(channel in ('SMS','알림톡'),'채널 오류',422)
+        with db() as c:
+            defaults_access(c,ws);check_brand(c,ws,agent)
+            return {'templates':channel_templates(c,ws,agent,channel),'live':False}
+    @app.post('/api/booking-alert-channel-templates')
+    def save_channel_templates(body:dict,ws=Depends(ident)):
+        agent=body.get('agent','');channel=body.get('channel')
+        require(channel in ('SMS','알림톡'),'채널 오류',422)
+        templates=validate_templates(body.get('templates'))
+        with db(True) as c:
+            defaults_access(c,ws);check_brand(c,ws,agent)
+            c.execute('INSERT INTO booking_alert_channel_templates VALUES(?,?,?,?) ON CONFLICT(ws,agent,channel) DO UPDATE SET templates=excluded.templates',(ws,agent,channel,json.dumps(templates,ensure_ascii=False)))
+            return {'templates':templates,'live':False}
     @app.get('/api/booking-alert-history')
-    def alert_history(days:int=30,agent:str='all',state:str='all',ws=Depends(ident)):
+    def alert_history(days:int=30,agent:str='all',state:str='all',export:bool=False,ws=Depends(ident)):
         require(days in (7,30,90),'조회 기간 오류',422)
         require(state in ('all','attention','queued','accepted','simulated','skipped'),'조회 상태 오류',422)
         with db() as c:
@@ -198,8 +219,9 @@ def register(app,ident):
             counts=rows(c,"SELECT channel,state,count(*) AS total"+base+" GROUP BY channel,state",tuple(args))
             if state=='attention':base+=" AND state IN ('failed','rejected','uncertain')"
             elif state!='all':base+=" AND state=?";args.append(state)
-            records=rows(c,"SELECT agent,booking,channel,kind,state,created"+base+" ORDER BY created DESC LIMIT 100",tuple(args))
-            return {'counts':counts,'records':records,'days':days}
+            limit=5000 if export else 100
+            records=rows(c,"SELECT agent,booking,channel,kind,state,created"+base+" ORDER BY created DESC LIMIT ?",(*args,limit+1))
+            return {'counts':counts,'records':records[:limit],'days':days,'truncated':len(records)>limit}
     @app.get('/api/booking-alert-defaults')
     def get_defaults(agent:str='',ws=Depends(ident)):
         with db() as c:
