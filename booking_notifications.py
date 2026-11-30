@@ -217,6 +217,17 @@ def register(app,ident):
             defaults_access(c,ws);check_brand(c,ws,agent)
             c.execute('INSERT INTO booking_alert_channel_templates VALUES(?,?,?,?) ON CONFLICT(ws,agent,channel) DO UPDATE SET templates=excluded.templates',(ws,agent,channel,json.dumps(templates,ensure_ascii=False)))
             return {'templates':templates,'live':False}
+    @app.get('/api/booking-alert-diagnostics')
+    def diagnostics(ws=Depends(ident)):
+        with db() as c:
+            w=getw(c,ws);require(w and 'email' in entitlements(w),'이메일 이용권 필요',403)
+            return queue_diagnostics(c,w)
+    @app.post('/api/booking-alert-recover')
+    def recover(ws=Depends(ident)):
+        with db(True) as c:
+            w=getw(c,ws);require(w and 'email' in entitlements(w),'이메일 이용권 필요',403)
+            count=recover_stale(c,ws)
+            return {'recovered':count,'resent':0}
     @app.get('/api/booking-alert-retention')
     def retention_status(ws=Depends(ident)):
         # Read-only audit; existing service policy forbids automatic deletion before approval.
@@ -430,11 +441,21 @@ def finish(c,job,state):
     if updated.rowcount==1 and state in ('skipped','rejected'):
         notifications.release_email(c,job['ws'],'booking-mail:'+job['id'])
 
+def recover_stale(c,only_ws=None):
+    """A crashed send may already have reached the provider. Never requeue it."""
+    scope=' AND ws=?' if only_ws else '';args=(only_ws,) if only_ws else ()
+    return c.execute("UPDATE booking_mail_outbox SET state='uncertain' WHERE state='sending' AND retry_after<?"+scope,(now()-1800,*args)).rowcount
+
+def queue_diagnostics(c,w):
+    ws=w['id'];t=now()
+    data=one(c,"SELECT count(CASE WHEN state='queued' AND retry_after<=? THEN 1 END) AS ready,count(CASE WHEN state='queued' AND retry_after>? THEN 1 END) AS deferred,count(CASE WHEN state='sending' THEN 1 END) AS sending,count(CASE WHEN state='sending' AND retry_after<? THEN 1 END) AS stale,count(CASE WHEN state='uncertain' THEN 1 END) AS uncertain,count(CASE WHEN state IN ('rejected','failed') THEN 1 END) AS failed,MIN(CASE WHEN state='queued' AND retry_after<=? THEN created END) AS oldest_ready FROM booking_mail_outbox WHERE ws=?",(t,t,t-1800,t,ws))
+    return dict(data)|{'oldest_ready_age':max(0,t-data['oldest_ready']) if data['oldest_ready'] is not None else 0,'quota':notifications.email_quota(c,w),'server_enabled':can_send(),'workspace_enabled':has_right(w),'worker_configured':os.getenv('ENABLE_CUSTOMER_BOOKING_EMAIL')=='1','demo':DEMO,'live':not DEMO and can_send()}
+
 def tick(only_ws=None):
     if not can_send():return 0
     scope=' AND ws=?' if only_ws else '';args=(only_ws,) if only_ws else ()
     with db(True) as c:
-        c.execute("UPDATE booking_mail_outbox SET state='uncertain' WHERE state='sending' AND retry_after<?"+scope,(now()-1800,*args))
+        recover_stale(c,only_ws)
         for m in rows(c,'SELECT * FROM booking_mail_contact WHERE active=1 AND verified=1'+scope+' ORDER BY checked LIMIT 200',args):
             b,_=get_booking(c,m['ws'],m['agent'],m['booking'])
             observe(c,m,b)
@@ -454,9 +475,16 @@ def tick(only_ws=None):
                     c.execute('UPDATE booking_mail_outbox SET retry_after=? WHERE id=?',(due,job['id']));continue
             if not has_right(w) or not eligible(m,b,job,policy):
                 c.execute("UPDATE booking_mail_outbox SET state='skipped' WHERE id=?",(job['id'],));continue
+            # Build before reserving quota; malformed data must not starve later jobs.
+            try:subject,body=message(c,m,b,s,job['kind'])
+            except (ValueError,KeyError,TypeError,OverflowError):
+                c.execute("UPDATE booking_mail_outbox SET state='failed' WHERE id=?",(job['id'],))
+                continue
+            if one(c,'SELECT event FROM email_quota_claim WHERE ws=? AND event=?',(job['ws'],'booking-mail:'+job['id'])):
+                c.execute("UPDATE booking_mail_outbox SET state='uncertain' WHERE id=?",(job['id'],))
+                continue
             if not notifications.claim_email(c,w,'booking-mail:'+job['id']):
                 c.execute('UPDATE booking_mail_outbox SET retry_after=? WHERE id=?',(now()+300,job['id']));continue
-            subject,body=message(c,m,b,s,job['kind'])
             c.execute("UPDATE booking_mail_outbox SET state='sending',retry_after=? WHERE id=?",(now(),job['id']))
         state='simulated'
         if not DEMO:
