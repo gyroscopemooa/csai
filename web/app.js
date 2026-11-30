@@ -1790,7 +1790,7 @@ async function simulateCustomerMailVerify(id,agent){
 }
 
 
-function localBookingMessagePreview(){return Boolean(cfg.demo&&!cfg.shared_test&&me?.sandbox_allowed);}
+function localBookingMessagePreview(){return Boolean(cfg.demo&&!cfg.shared_test&&me?.sandbox_allowed&&me?.public_access);}
 function bookingAlertPrice(channel){
  const packages=(cfg.catalog.messages||[]).filter(x=>x.name===channel);
  return packages.map(x=>x.quantity.toLocaleString()+'건 '+money(x.price)).join(' · ');
