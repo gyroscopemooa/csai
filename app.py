@@ -929,6 +929,9 @@ def chat(body:dict,*,friendly_business_reply=False):
         s={**s,'_response_style':response_style,'_commerce_products':commerce.chat_products(c,w,agent,msg)}
         if t['kind'] in workflow_controls.CONSULTATION_CHANNELS:
             s['_consultation_safety_mode']=workflow_controls.safety_mode_enabled(c)
+        inquiry=None
+        if response_style['level'] != 0 and not loads(t.get('booking_context','{}')):
+            inquiry=commerce.continue_consultation(c,w,v,t,msg,history,s)
         activity = uid()
         product = PLAN.get(w['plan'])
         unit = OPERATOR_ANSWER_UNIT_KRW if kind=='operator' else (
@@ -943,8 +946,11 @@ def chat(body:dict,*,friendly_business_reply=False):
             ops.event(c,ws,'new','신규 고객 상담',tid)
     try:
         with llm_meter.scope(ws, v.get('agent',''), 'chat_test' if v['kind']=='test' else 'chat_customer', chat_activity=activity) as receipts:
-            r=ai.answer(msg,history,s,faq,published,adds,loads(t.get('booking_context','{}')),quote_catalog,
-                        friendly_business_reply=friendly_business_reply and t['kind'] in ('public','test'))
+            if inquiry:
+                r={'reply':inquiry.get('reply',''),'unknown':False,'_owner_review':bool(inquiry.get('handoff'))}
+            else:
+                r=ai.answer(msg,history,s,faq,published,adds,loads(t.get('booking_context','{}')),quote_catalog,
+                            friendly_business_reply=friendly_business_reply and t['kind'] in ('public','test'))
     except Exception as e:
         replay=abort_chat_request(key,p,kind)
         if replay is not None:return replay
@@ -983,6 +989,16 @@ def chat(body:dict,*,friendly_business_reply=False):
                 record_usage(c,ws,'chat',model,r,v.get('agent',''),metered=bool(receipts))
                 return loads(one(c,'SELECT result FROM request WHERE ws=? AND thread=? AND client=?',key)['result'])
             if handoff:
+                if inquiry and inquiry.get('handoff'):
+                    topic=inquiry['topic']
+                    if commerce.capture_consultation_order(c,getw(c,ws),agent,tid,client,current['kind'],inquiry):
+                        label={'refund':'취소·환불','delivery':'배송','exchange':'교환','other':'주문·결제'}[topic]
+                        r['reply']=f'{label} 문의를 접수했어요. 담당자가 구매 내역을 확인할게요.'
+                    title={'refund':'취소·환불 문의','delivery':'배송 문의','exchange':'교환 문의','other':'주문·결제 문의','booking':'예약 문의','general':'이전 상담 이어가기'}[topic]
+                    summary=('판매처·주문번호 접수. 구매자 확인 필요.' if inquiry.get('reference') else
+                             '예약 날짜 접수. 예약 소유자와 상태 확인 필요.' if inquiry.get('date_given') else
+                             '이전 상담을 확인할 정보가 부족해 담당자에게 연결했습니다.')
+                    context={'consultation':{'title':title,'summary':summary}}
                 c.execute("UPDATE thread SET manual=1,status='pending' WHERE ws=? AND id=?",(ws,tid))
                 if v['kind']!='test':
                     ops.event(c,ws,'handoff','사장님 확인 요청',tid)

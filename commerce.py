@@ -152,3 +152,141 @@ def customer_request(body:dict):
         i=uid();c.execute('INSERT INTO commerce_request VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(i,ws,agent,t['id'],client,kind,ch,ref,details,'pending',now(),now()))
         ops.event(c,ws,'work','온라인 판매 고객 확인 요청',i)
         return {'id':i,'duplicate':False}
+
+
+ORDER_QUESTIONS = {
+    (False, False): '구매하신 판매처와 주문번호를 알려주시겠어요?',
+    (True, False): '주문번호를 알려주시겠어요?',
+    (False, True): '어느 판매처에서 구매하셨나요?',
+}
+ORDER_SHOPS = {
+    'smartstore': r'스마트\s*스토어|네이버\s*(?:쇼핑|페이|스토어)',
+    'coupang': '쿠팡', 'cafe24': r'카페\s*24', 'imweb': '아임웹',
+    'shopify': '쇼피파이', '11st': '11번가', 'gmarket': '지마켓',
+    'auction': '옥션', 'own': '자사몰|공식 홈페이지', 'other': '기타 판매처',
+}
+ORDER_ID = r'(?=[A-Za-z0-9-]*[0-9])[A-Za-z0-9][A-Za-z0-9-]{3,119}'
+ORDER_LABEL = re.compile(r'주문\s*번호\s*[:：#]?\s*(' + ORDER_ID + r')(?![A-Za-z0-9-])')
+
+
+CONTINUATION = re.compile(
+    r'이어서|다른\s*채널|(?:아까|이전|전에|앞서|네이버|카카오|톡톡|카톡).{0,30}(?:상담|문의|연락)'
+)
+BOOKING_QUESTION = '예약하신 날짜와 시간(알고 계신 범위)을 알려주시겠어요?'
+TOPIC_QUESTION = '이전에 어떤 내용으로 상담하셨는지 한두 문장으로 알려주시겠어요?'
+BOOKING_DATE = re.compile(r'\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}[-/.]\d{1,2}|오늘|내일|모레|[월화수목금토일]요일')
+BOOKING_STATUS = {
+    'confirmed': '확정', 'pending': '담당자 승인 대기',
+    'pending_payment': '결제 확인 대기', 'cancelled': '취소',
+}
+
+
+def consultation_kind(text):
+    if re.search(r'예약|일정', text):
+        return 'booking'
+    if re.search(r'취소|환불|반품', text):
+        return 'refund'
+    if re.search(r'배송|택배|운송장', text):
+        return 'delivery'
+    if re.search(r'교환', text):
+        return 'exchange'
+    if re.search(r'주문|결제|결재|구매|입금', text):
+        return 'other'
+    return ''
+
+
+def continue_consultation(c, w, visitor, thread, msg, history, settings):
+    if thread['kind'] not in ('public', 'naver', 'kakao', 'telegram', 'line'):
+        return None
+    questions = (*ORDER_QUESTIONS.values(), BOOKING_QUESTION, TOPIC_QUESTION)
+    previous = history[-1] if history else {}
+    question = previous.get('body') if previous.get('role') == 'assistant' else ''
+    continuing = question in questions
+    if not continuing and not CONTINUATION.search(msg):
+        return None
+    turns = [msg]
+    if continuing:
+        for i in range(len(history)-1, 0, -2):
+            if history[i]['role'] != 'assistant' or history[i]['body'] not in questions or history[i-1]['role'] != 'user':
+                break
+            turns.append(history[i-1]['body'])
+    topic = next((kind for turn in reversed(turns) if (kind := consultation_kind(turn))), '')
+    if not topic and not continuing:
+        previous_thread = one(c, '''
+            SELECT m.body FROM channel_customer_thread current
+            JOIN channel_customer_thread earlier
+              ON earlier.ws=current.ws AND earlier.channel=current.channel
+             AND earlier.connection=current.connection AND earlier.customer_hash=current.customer_hash
+            JOIN thread t ON t.ws=earlier.ws AND t.id=earlier.thread
+            JOIN visitor v ON v.ws=t.ws AND v.token=t.visitor
+            JOIN message m ON m.ws=t.ws AND m.thread=t.id
+            WHERE current.ws=? AND current.thread=? AND earlier.thread<>current.thread
+              AND COALESCE(v.agent,'')=? AND m.role='user' AND m.created>=?
+              AND NOT EXISTS(SELECT 1 FROM demo_sample d WHERE d.ws=t.ws AND d.thread=t.id)
+            ORDER BY m.created DESC LIMIT 1
+        ''',(w['id'],thread['id'],visitor.get('agent',''),history_cutoff(w)))
+        if previous_thread:
+            topic = consultation_kind(previous_thread['body'])
+    if re.search(r'(?:새로운|다른)\s*(?:질문|문의)', msg):
+        return None
+    category = 'booking' if topic == 'booking' else 'purchase' if topic else 'general'
+    modes = settings['modes']
+    if modes.get('general') in ('off', 'manual') or modes.get(category) == 'off':
+        return None
+    if category == 'purchase' and modes.get(category) == 'manual':
+        return None
+
+    if topic == 'booking':
+        ws, brand, token = w['id'], visitor.get('agent',''), visitor['token']
+        owned = []
+        if 'calendar' in entitlements(w):
+            if brand:
+                owned = rows(c,"SELECT b.status FROM brand_booking b JOIN brand_booking_customer x ON x.ws=b.ws AND x.agent=b.agent AND x.booking=b.id WHERE b.ws=? AND b.agent=? AND x.visitor=? AND b.customer_ok=1 AND b.status IN ('confirmed','pending','pending_payment') LIMIT 2",(ws,brand,token))
+            else:
+                owned = rows(c,"SELECT status FROM booking WHERE ws=? AND visitor=? AND customer_ok=1 AND status IN ('confirmed','pending','pending_payment') LIMIT 2",(ws,token))
+        wants_change = any(re.search('취소|변경|환불', turn) for turn in turns)
+        if len(owned) == 1 and not wants_change and not any(BOOKING_DATE.search(turn) for turn in turns):
+            status = BOOKING_STATUS[owned[0]['status']]
+            return {'reply': f'이 상담에서 확인된 예약 상태는 {status}입니다.'}
+        date_given = any(BOOKING_DATE.search(turn) for turn in turns)
+        return {'handoff': True, 'topic': topic, 'date_given': date_given} if date_given or question == BOOKING_QUESTION else {'reply': BOOKING_QUESTION}
+
+    if not topic:
+        return {'handoff': True, 'topic': 'general'} if question == TOPIC_QUESTION else {'reply': TOPIC_QUESTION}
+
+    shops = set()
+    reference = ''
+    for turn in turns:
+        shops.update(k for k, pattern in ORDER_SHOPS.items() if re.search(pattern, turn))
+        refs = {match[1] for match in ORDER_LABEL.finditer(turn)}
+        if len(refs) == 1 and not reference:
+            reference = refs.pop()
+        if continuing and not reference and re.fullmatch(ORDER_ID, turn.strip()):
+            reference = turn.strip()
+    if len(shops) == 1 and reference:
+        return {'handoff': True, 'topic': topic, 'shop': shops.pop(), 'reference': reference}
+    next_question = ORDER_QUESTIONS[(len(shops) == 1, bool(reference))]
+    return {'handoff': True, 'topic': topic} if question == next_question else {'reply': next_question}
+
+
+def capture_consultation_order(c, w, agent, thread, client, channel, inquiry):
+    if not inquiry.get('reference') or not public_enabled(c,w,agent):
+        return False
+    ws, brand = w['id'], agent['id'] if agent else ''
+    reference = inquiry['reference']
+    scope = (ws,brand,thread,inquiry['topic'],inquiry['shop'],reference)
+    if one(c,"SELECT id FROM commerce_request WHERE ws=? AND agent=? AND thread=? AND kind=? AND channel=? AND reference=? AND state IN ('pending','review')",scope):
+        return True
+    previous = rows(c,"SELECT t.id,m.body FROM message m JOIN thread t ON t.ws=m.ws AND t.id=m.thread JOIN visitor v ON v.ws=t.ws AND v.token=t.visitor WHERE m.ws=? AND t.kind IN ('naver','kakao','telegram','line','public') AND t.kind<>? AND COALESCE(v.agent,'')=? AND m.role='user' AND m.created>=? AND m.body LIKE ? AND NOT EXISTS(SELECT 1 FROM demo_sample d WHERE d.ws=t.ws AND d.thread=t.id) ORDER BY m.created DESC LIMIT 30",(ws,channel,brand,history_cutoff(w),'%'+reference+'%'))
+    matches = {row['id'] for row in previous if any(m[1] == reference for m in ORDER_LABEL.finditer(row['body']))}
+    details = '이전 상담에서 이어진 문의입니다. 구매자 확인 후 처리해 주세요.'
+    if matches:
+        details += f' 동일 주문번호가 적힌 다른 채널 상담 후보 {len(matches)}건이 있습니다.'
+    if inquiry['shop'] == 'smartstore' and one(c,
+        'SELECT s.reference FROM smartstore_order_state s JOIN smartstore_order_job j ON j.ws=s.ws AND j.agent=s.agent WHERE s.ws=? AND s.agent=? AND j.active=1 AND s.reference=?',
+        (ws,brand,reference)):
+        details += ' 연결된 스마트스토어에서 수집한 주문 기록이 있습니다. 최신 상태는 판매처에서 확인해 주세요.'
+    stamp, i = now(), uid()
+    c.execute('INSERT INTO commerce_request VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(i,ws,brand,thread,client,inquiry['topic'],inquiry['shop'],reference,details,'pending',stamp,stamp))
+    ops.event(c,ws,'work','온라인 판매 고객 확인 요청',i)
+    return True

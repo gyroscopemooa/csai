@@ -5312,7 +5312,7 @@ async function sandboxRefund(id){if(!confirm('실제 돈은 환불되지 않습�
 const policyLinks=()=>`<nav class="policy-links" aria-label="서비스 정책"><a href="/policies/terms" target="_blank">이용약관</a><a href="/policies/privacy" target="_blank">개인정보처리방침</a><a href="/policies/ai" target="_blank">AI 이용 안내</a><a href="/policies/dpa" target="_blank">처리위탁 조건</a><a href="/policies/automation" target="_blank">자동화 책임 안내</a><a href="/policies/billing" target="_blank">결제·해지·환불</a></nav>`;
 const businessFooter=()=>{const b=cfg?.business||{};if(!b.name)return '<p class="business-pending">정식 서비스 운영 사업자 정보 확정 전 · 현재 개발용 테스트 사이트</p>';return `<div class="business-identity"><strong>${e(b.name)}</strong><span>대표 ${e(b.representative)}</span><span>사업자등록번호 ${e(b.registration)}</span>${b.mail_order?`<span>통신판매업 신고 ${e(b.mail_order)}</span>`:''}<span>${e(b.address)}</span><span>고객 문의 ${e(b.phone)} · ${e(b.email)}</span><span>개인정보 보호책임자 ${e(b.privacy_officer)} · ${e(b.privacy_email)}</span></div>`};
 const oldHome=home;
-home=()=>oldHome()+`<footer class="site-policy-footer"><b>CS AI</b><p>정책 문서는 개발용 초안이며 출시 전 법률 및 운영 검토가 필요합니다.</p>${policyLinks()}${businessFooter()}</footer>`;
+home=()=>oldHome()+`<footer class="site-policy-footer"><b>CS AI</b><p>고객 개인정보를 연동하지 않아도, 상담 교육과 업체 정책만으로 AI 상담을 시작할 수 있어요.</p><p>정책 문서는 개발용 초안이며 출시 전 법률 및 운영 검토가 필요합니다.</p>${policyLinks()}${businessFooter()}</footer>`;
 const oldShell=shell;
 shell=body=>oldShell(body).replace('</main>',`<footer class="app-policy-footer">${policyLinks()}${businessFooter()}</footer></main>`);
 const oldPhone=phone;
