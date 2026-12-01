@@ -25,12 +25,14 @@ def tick_once():
         if os.getenv(flag)!='1':continue
         try:job()
         except Exception as exc:logging.error('%s failed: %s',flag,type(exc).__name__)
-    if channel_live.enabled():
+    channel_scopes=channel_live.active_channel_job_scopes()
+    if channel_scopes:
         try:
             for _ in range(10):
                 if not channel_live.process_staff_one():break
-            for _ in range(10):
-                if not channel_live.process_one():break
+            for channel in channel_scopes:
+                for _ in range(10):
+                    if not channel_live.process_one(channel=channel):break
         except Exception as exc:logging.error('Channel processing failed: %s',type(exc).__name__)
 
 def loop(stop=None):

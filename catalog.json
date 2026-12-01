@@ -1,5 +1,5 @@
 {
-  "assistance": {"fees": {"web": 19000, "naver": 29000, "kakao": 49000}, "discounts": [0, 0, 5000, 10000]},
+  "assistance": {"fees": {"web": 50000, "naver": 50000, "kakao": 50000}, "discounts": [0, 0, 0, 0]},
   "memory_import": {"name": "외부 AI 기억 이전 이용권", "price": 19900, "max_batches": 120},
   "plans": [
     {

@@ -11,8 +11,15 @@ def test_assistance_subscription_bundle_and_review():
     sub = post(customer, path, {'kind': 'subscription', 'plan': 'lite', 'client': 'sub'})
     post(customer, path + '/' + sub['id'] + '/sandbox-confirm', {})
     order = post(customer, path, form)
-    assert order['amount'] == 43000 and order['status'] == 'pending'
+    assert order['amount'] == 100000 and order['status'] == 'pending'
     assert post(customer, path, form)['id'] == order['id']
+    kakao = {'reference': 'shop', 'access': '가능', 'existing': '없음'}
+    all_items = form['details'] | {'kakao': kakao}
+    triple = post(customer, path, form | {'client': 'triple', 'details': all_items})
+    assert triple['amount'] == 150000
+    for channel, details in all_items.items():
+        single = post(customer, path, form | {'client': 'single-'+channel, 'details': {channel: details}})
+        assert single['amount'] == 50000
     post(customer, path + '/' + order['id'] + '/sandbox-confirm', {})
     post(customer, path + '/' + order['id'] + '/sandbox-refund', {'confirmed': True})
     form['client'] = 'review'

@@ -93,7 +93,7 @@
 .channel-panel,.channel-bundle{background:#fff;border:1px solid #e5e8eb;border-radius:20px;box-shadow:0 2px 8px #191f2805;padding:23px 26px;margin-bottom:14px}
 .channel-panel h2{margin-bottom:4px}
 .channel-intro{color:#6b7684;font-size:13px;margin-bottom:14px}
-.channel-item{display:flex;align-items:center;gap:14px;min-height:79px;padding:12px 0;border-top:1px solid #edf0f2}
+.channel-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--ds-3);min-height:79px;padding:12px 0;border-top:1px solid #edf0f2}
 .channel-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:var(--ds-radius-lg,12px);background:#edf4ff;color:#2175e3}
 .channel-icon.naver{background:#03c75a;color:#fff}
 .channel-icon.kakao{background:#fee500;color:#24201b}
@@ -101,7 +101,8 @@
 .channel-icon.widget,.channel-icon.google_calendar,.channel-icon.external_api{background:#f2f5f8;color:#4e5968}
 .channel-icon .ui-icon,.channel-icon img{width:20px;height:20px}
 .channel-icon img{display:block;object-fit:contain}
-.channel-info{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.channel-info{display:flex;flex-direction:column;gap:1px;min-width:0}
+.channel-item>.ui-actions{justify-content:flex-end}
 .channel-info strong{font-size:13px;color:#191f28}
 .channel-info span{font-size:12px;color:#6b7684}
 .channel-info small{font-size:11px;color:#4e5968}
@@ -130,7 +131,8 @@
  .public{padding:0}
  .public .phone{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0}
  .channel-panel,.channel-bundle{padding:18px}
- .channel-item{gap:9px}
+ .channel-item{grid-template-columns:auto minmax(0,1fr);gap:var(--ds-2)}
+ .channel-item>.ui-actions{grid-column:2;justify-content:flex-start}
  .channel-icon{width:36px;height:36px}
 }
 @media(prefers-reduced-motion:reduce){.phone .notice summary .ui-icon{transition:none}}
@@ -242,7 +244,8 @@
 /* Education methods: fixed chooser with one active source panel; shared review below. */
 .education-methods {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 180px));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: var(--ds-2);
   margin: 0 0 var(--ds-4);
 }
@@ -260,15 +263,16 @@
   text-align: left;
   white-space: normal;
 }
-.education-methods button .ui-icon { width: 18px; height: 18px; color: var(--ds-muted); }
-.education-method-copy { display: grid; min-width: 0; gap: 2px; line-height: 1.35; }
+.education-methods button .ui-icon { flex: none; width: 18px; height: 18px; color: var(--ds-muted); }
+.education-method-copy { display: grid; min-width: 0; gap: 2px; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
 .education-method-copy strong { font-size: var(--ds-text-sm); }
 .education-method-copy small { color: var(--ds-muted); font-size: var(--ds-text-xs); }
 .education-methods button[aria-pressed="true"]{border-color:#3182f6;box-shadow:inset 0 0 0 1px #3182f6;background:#f4f8ff;color:#246bd1}
 .education-methods button:focus-visible{outline:2px solid #3182f6;outline-offset:3px}
 #education-workspace [data-education-panel][hidden]{display:none!important}
+.training-dialogue:not(:has(> .training-turn:not([hidden]))){display:none}
 #education-workspace [data-education-panel]{min-width:0}
-@media (max-width: 900px) { .education-methods { grid-template-columns: repeat(2, minmax(0, 180px)); } }
+@media (max-width: 900px) { .education-methods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 380px) { .education-methods button { padding-inline: var(--ds-2); } }
 
 .handoff-status{align-self:center;text-align:center;margin:6px 0;padding:6px 10px;border-radius:8px;background:#f2f4f6}
@@ -445,4 +449,10 @@
  .layout .app-sidebar{position:sticky;top:0;align-self:start;z-index:8;background:#fff;max-height:calc(100dvh - 12px);overflow:visible}
  .layout .app-sidebar.open{overflow-y:auto;overscroll-behavior:contain}
  .layout .app-sidebar .sidebar-brand{flex-shrink:0}
+}
+
+.channel-item [data-naver-connection]:empty { display: none; }
+.channel-item [data-naver-connection] > .ui-badge {
+  background: var(--ds-primary-subtle, #eaf2ff);
+  color: var(--ds-primary-strong, #185abc);
 }

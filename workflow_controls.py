@@ -25,6 +25,7 @@ def init():
         CREATE TABLE IF NOT EXISTS response_style(ws TEXT NOT NULL,agent TEXT NOT NULL,config TEXT NOT NULL,PRIMARY KEY(ws,agent));
         CREATE TABLE IF NOT EXISTS consultation_source(ws TEXT NOT NULL,thread TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(ws,thread));
         CREATE TABLE IF NOT EXISTS consultation_pause(ws TEXT NOT NULL,agent TEXT NOT NULL,channel TEXT NOT NULL,PRIMARY KEY(ws,agent,channel));
+        CREATE TABLE IF NOT EXISTS consultation_safety_mode(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
         CREATE TABLE IF NOT EXISTS workflow_policy(ws TEXT NOT NULL,agent TEXT NOT NULL,config TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(ws,agent));
         CREATE TABLE IF NOT EXISTS archived_brand(ws TEXT NOT NULL,agent TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(ws,agent));
         CREATE TABLE IF NOT EXISTS answer_issue(id TEXT PRIMARY KEY,ws TEXT NOT NULL,thread TEXT NOT NULL,message TEXT NOT NULL,agent TEXT NOT NULL,note TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(ws,message));
@@ -34,12 +35,16 @@ def init():
 init()
 def response_style(c,ws,agent):
     row=one(c,'SELECT config FROM response_style WHERE ws=? AND agent=?',(ws,agent))
-    return loads(row['config']) if row else {'level':1,'notify':False,'message':'사장님한테 물어보고 답변드려도 될까요?'}
+    return loads(row['config']) if row else {'level':1,'notify':False,'message':'고객님, 가능한지 알아보고 연락드리겠습니다.'}
 
 def get_policy(c,ws,agent):
     r=one(c,'SELECT config FROM workflow_policy WHERE ws=? AND agent=?',(ws,agent))
     return loads(r['config']) if r else default_policy()
 CONSULTATION_CHANNELS=('public','naver','kakao','telegram','line','instagram')
+def safety_mode_enabled(c):
+    row=one(c,'SELECT enabled FROM consultation_safety_mode WHERE id=1')
+    return bool(row and row['enabled'])
+
 def pause_scopes(c,ws):
     return {(r['agent'],r['channel']) for r in rows(c,'SELECT agent,channel FROM consultation_pause WHERE ws=?',(ws,))}
 def paused_by(scopes,agent,channel):

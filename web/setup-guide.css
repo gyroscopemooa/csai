@@ -1,5 +1,5 @@
 /* Independent subscription receipt and rule-based chat guide. */
-.setup-dock{position:fixed;z-index:9;inset-inline-end:max(var(--ds-4),env(safe-area-inset-right));inset-block-end:max(var(--ds-4),env(safe-area-inset-bottom));max-width:calc(100vw - 32px);pointer-events:none}
+.setup-dock{position:fixed;z-index:9;inset-inline-end:var(--setup-dock-end);inset-block-end:var(--setup-dock-bottom);max-width:calc(100vw - 32px);pointer-events:none}
 .layout main:has(> .setup-dock){padding-block-end:calc(76px + env(safe-area-inset-bottom))}
 .setup-bubbles{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--ds-2)}
 .setup-bubbles button{pointer-events:auto;display:flex;align-items:center;gap:7px;justify-content:center;min-height:44px;border:1px solid #dce4ec;border-radius:999px;background:#fff;color:#27364a;font-size:13px}
@@ -13,6 +13,150 @@
 .setup-dock>section:focus{outline:none}
 .setup-panel-head{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 14px;flex-wrap:wrap}
 .setup-panel-title{font-size:13px;margin-inline-end:auto}
+/* Siri Orb adapted from SmoothUI (https://smoothui.dev), MIT. */
+@property --setup-orb-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.setup-dock {
+  --setup-dock-end: max(var(--ds-4, 16px), env(safe-area-inset-right));
+  --setup-dock-bottom: max(var(--ds-4, 16px), env(safe-area-inset-bottom));
+  --setup-orb-size: 144px;
+  --setup-orb-gap: var(--ds-4, 16px);
+  --setup-guide-width: min(380px, calc(100vw - 32px - var(--setup-orb-size) - var(--setup-orb-gap)));
+}
+.setup-dock > #setup-guide { width: var(--setup-guide-width); }
+.setup-ai-orb {
+  --orb-bg: oklch(92% 0.03 300);
+  --orb-pink: oklch(68% 0.21 350);
+  --orb-cyan: oklch(70% 0.18 210);
+  --orb-violet: oklch(66% 0.2 285);
+  --orb-magenta: oklch(72% 0.19 325);
+  --orb-speed: .6;
+  --orb-rim: calc(var(--setup-orb-size) * .06);
+  display: none;
+  position: fixed;
+  inset-inline-start: max(env(safe-area-inset-left), min(
+    calc(45vw - var(--setup-orb-size) / 2),
+    calc(100vw - var(--setup-dock-end) - var(--setup-guide-width) - var(--setup-orb-gap) - var(--setup-orb-size))
+  ));
+  inset-block-end: calc(var(--setup-dock-bottom) + 68px);
+  width: var(--setup-orb-size);
+  aspect-ratio: 1;
+  transform-origin: left center;
+  pointer-events: none;
+}
+.setup-ai-orb:has(+ #setup-guide:not([hidden]):not([inert]):not([data-morphing])) {
+  display: block;
+}
+.setup-ai-orb::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  background: radial-gradient(circle, var(--orb-cyan), transparent 64%);
+  filter: blur(calc(var(--setup-orb-size) * .28));
+  opacity: .105;
+}
+.setup-orb-disc {
+  position: relative;
+  display: grid;
+  grid-template-areas: "orb";
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--orb-bg);
+  filter: saturate(.75);
+  scale: .94;
+  transform-origin: left center;
+}
+.setup-orb-disc::before,
+.setup-orb-disc::after,
+.setup-orb-sheen,
+.setup-orb-rim {
+  content: '';
+  grid-area: orb;
+  border-radius: 50%;
+}
+.setup-orb-disc::before {
+  background:
+    conic-gradient(from calc(var(--setup-orb-angle) * 2) at 25% 70%, var(--orb-violet), transparent 20% 80%, var(--orb-violet)),
+    conic-gradient(from calc(var(--setup-orb-angle) * 2) at 45% 75%, var(--orb-cyan), transparent 30% 60%, var(--orb-cyan)),
+    conic-gradient(from calc(var(--setup-orb-angle) * -3) at 80% 20%, var(--orb-pink), transparent 40% 60%, var(--orb-pink)),
+    conic-gradient(from calc(var(--setup-orb-angle) * 1.5) at 60% 35%, var(--orb-magenta), transparent 25% 75%, var(--orb-magenta)),
+    conic-gradient(from calc(var(--setup-orb-angle) * 2) at 15% 5%, var(--orb-cyan), transparent 10% 90%, var(--orb-cyan)),
+    conic-gradient(from var(--setup-orb-angle) at 20% 80%, var(--orb-pink), transparent 10% 90%, var(--orb-pink)),
+    conic-gradient(from calc(var(--setup-orb-angle) * -2) at 85% 10%, var(--orb-violet), transparent 20% 80%, var(--orb-violet));
+  filter: blur(4px) contrast(1.5) saturate(1.4);
+}
+.setup-orb-disc::after {
+  background: radial-gradient(circle, var(--orb-bg) .8px, transparent .8px) 0 0 / 1.6px 1.6px;
+  backdrop-filter: blur(8px) contrast(3);
+  mix-blend-mode: overlay;
+  mask-image: radial-gradient(black 25%, transparent 75%);
+}
+.setup-orb-sheen {
+  background:
+    radial-gradient(circle at 30% 24%, #fff5, transparent 34%),
+    radial-gradient(circle at 72% 80%, #fff1, transparent 48%);
+  mix-blend-mode: screen;
+}
+.setup-orb-rim {
+  z-index: 1;
+  box-shadow:
+    inset 0 0 0 1px #ffffff29,
+    inset 0 var(--orb-rim) calc(var(--orb-rim) * 2) #ffffff38,
+    inset 0 calc(var(--orb-rim) * -1.2) calc(var(--orb-rim) * 2.4) #0006;
+}
+.setup-ai-orb:has(+ #setup-guide[data-orb-state="thinking"]) { --orb-speed: 2.4; }
+.setup-ai-orb:has(+ #setup-guide[data-orb-state="thinking"]) .setup-orb-disc {
+  scale: 1;
+  filter: hue-rotate(18deg);
+}
+.setup-ai-orb:has(+ #setup-guide[data-orb-state="thinking"])::before { opacity: .245; }
+.setup-ai-orb:has(+ #setup-guide[data-orb-state="error"]) {
+  --orb-speed: 1;
+  border-radius: 50%;
+  outline: 2px solid var(--ds-danger, #c83349);
+  outline-offset: -2px;
+}
+.setup-ai-orb:has(+ #setup-guide[data-orb-state="error"]) .setup-orb-disc {
+  scale: .96;
+  filter: saturate(.3);
+}
+@media (max-width:600px) {
+  .setup-dock {
+    --setup-orb-size: clamp(52px, 17vw, 80px);
+    --setup-orb-gap: var(--ds-2, 8px);
+  }
+  .setup-orb-disc::after { mask-image: radial-gradient(black 15%, transparent 75%); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .setup-ai-orb .setup-orb-disc::before {
+    animation: setup-orb-turn calc(20s / var(--orb-speed)) linear infinite;
+  }
+  .setup-orb-sheen {
+    animation: setup-orb-drift calc(24s / (1 + var(--orb-speed))) ease-in-out infinite alternate;
+  }
+  .setup-ai-orb:has(+ #setup-guide[data-orb-state="idle"]) {
+    animation: setup-orb-breathe 5.5s cubic-bezier(.645,.045,.355,1) infinite;
+  }
+  .setup-ai-orb:has(+ #setup-guide[data-orb-state="error"]) {
+    animation: setup-orb-shake .18s cubic-bezier(.645,.045,.355,1);
+  }
+}
+@keyframes setup-orb-turn { to { --setup-orb-angle: 360deg; } }
+@keyframes setup-orb-drift {
+  from { transform: translate(-6%, -4%) scale(1.05); }
+  to { transform: translate(7%, 6%) scale(1.12); }
+}
+@keyframes setup-orb-breathe { 50% { scale: 1.035; } }
+@keyframes setup-orb-shake {
+  33% { translate: -3px; }
+  67% { translate: 3px; }
+}
 .setup-receipt-estimate{font-size:12px;white-space:nowrap}.setup-receipt-estimate b{font-size:14px}
 #setup-receipt .setup-panel-close,#setup-guide .setup-panel-close{display:grid;place-items:center;flex:none;width:36px;min-height:36px;padding:0}
 .setup-panel-close .ui-icon{width:16px;height:16px}
@@ -27,3 +171,38 @@
 .setup-message{align-self:flex-start;max-width:90%;padding:10px 12px;border-radius:12px;background:#f2f4f6;color:#191f28;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .setup-message.setup-user{align-self:flex-end;background:#3182f6;color:white}.setup-replies{display:grid;gap:6px;padding:8px 12px}#setup-guide .setup-panel-body>small{padding:0 12px 10px}.setup-demo{background:#f2f4f6;padding:12px;border-radius:10px}
 @media(max-width:600px){.setup-dialogue{max-height:30vh}}
+
+.setup-step { padding:var(--ds-3); }
+.setup-step h3,.setup-step p { margin:0; }
+.setup-step-head,.setup-step-actions { display:flex;align-items:center;flex-wrap:wrap;gap:var(--ds-2); }
+.setup-step-head { justify-content:space-between; }
+.setup-context { margin:0 var(--ds-3) var(--ds-3);border-top:1px solid var(--ds-border); }
+.setup-context summary { padding-block:var(--ds-2);cursor:pointer; }
+.setup-review-list { display:grid;gap:var(--ds-2);list-style:none;margin:0;padding:0; }
+
+.setup-checklist summary { padding-block:var(--ds-2);cursor:pointer; }
+.setup-step button { min-height:var(--ds-control-sm,32px); }
+@media(pointer:coarse){ .setup-step button { min-height:var(--ds-control-field,44px); } }
+
+.setup-ai-help { padding: var(--ds-3); }
+.setup-ai-help .setup-dialogue { border: 0; padding: 0; }
+.setup-ai-help .setup-message .ui-actions { margin-top: var(--ds-2); }
+.setup-ai-text { white-space: pre-wrap; }
+
+#setup-guide { max-height: min(760px, calc(100dvh - 112px - env(safe-area-inset-bottom))); }
+#setup-guide .setup-guide-section { margin: 0; border-top: 1px solid var(--ds-border); }
+#setup-guide .setup-context > summary { padding: var(--ds-3); font-weight: var(--ds-bold); }
+#setup-guide .setup-context > small { padding: 0 var(--ds-3) var(--ds-3); }
+#setup-guide .setup-ai-help h3 { margin: 0; }
+#setup-guide :is(.setup-step-head, .setup-step-actions, .setup-guide-shortcut, .setup-ai-help .ui-actions) {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-2);
+}
+#setup-guide .setup-guide-shortcut { padding: 0 var(--ds-3) var(--ds-3); }
+#setup-guide .setup-step > button { width: 100%; }
+@media (max-width: 600px) {
+  #setup-guide { max-height: calc(100dvh - 152px - env(safe-area-inset-bottom)); }
+}
+
+#setup-guide .setup-context > .ui-stack { padding: 0 var(--ds-3) var(--ds-3); }
+#setup-guide .setup-context .setup-replies { padding: 0; }
+.setup-context-prices { display: grid; gap: var(--ds-2); }

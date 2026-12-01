@@ -57,7 +57,11 @@ def draft_candidate(feature,config,agent):
     # Only known typed settings may be applied. No raw notes are interpreted as commands.
     out={}
     if feature=='design':
-        themes={'기본':'dark','토스형':'toss','메신저형':'messenger','프리미엄형':'premium','dark':'dark','toss':'toss','messenger':'messenger','premium':'premium'}
+        themes={
+            '기본':'dark','미니멀':'toss','메신저':'messenger','허니톡':'honey','프리미엄':'premium',
+            '토스형':'toss','메신저형':'messenger','프리미엄형':'premium',
+            **{theme:theme for theme in ('dark','toss','messenger','honey','premium')},
+        }
         theme=config.get('테마','').strip();color=config.get('색상','').strip()
         if theme in themes:out['theme']=themes[theme]
         if re.fullmatch(r'#[0-9a-fA-F]{6}',color):out['color']=color

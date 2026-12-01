@@ -278,6 +278,10 @@ def browser_preview(port, headless, server_python):
                     response = admin.request.post(base + "/auth/operator-local", data={"token": token}, max_redirects=0)
                     if response.status != 303:
                         raise RuntimeError(f"Local administrator sign-in failed: {response.status}")
+                    if headless:
+                        cleanup = admin.request.delete(base + "/api/demo/samples")
+                        if not cleanup.ok:
+                            raise RuntimeError(f"Could not isolate preview fixtures: {cleanup.status}")
                     admin.goto(base + "/#inbox")
                     admin.locator(".inbox-entry").first.wait_for()
                     staff = browser.new_page(viewport=None, no_viewport=True)

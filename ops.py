@@ -56,15 +56,20 @@ def restore(i:str,ws=Depends(ident)):
     with db(True) as c:
         v=one(c,'SELECT * FROM knowledge_version WHERE ws=? AND id=?',(ws,i));require(v,'교육 버전 없음',404);checkpoint(c,ws,'복원 전 자동 백업');c.execute('UPDATE workspace SET published=? WHERE id=?',(v['content'],ws));event(c,ws,'education','교육 버전 복원',i)
     return {'ok':True}
+def validated_training_result(r, previous=None):
+    require(isinstance(r,dict),'형식 오류',422)
+    for k in ['rules','faq','conflicts']:require(isinstance(r.get(k,[]),list) and len(r.get(k,[]))<=(200 if k=='faq' else 100),'교육 항목 오류',422)
+    previous_rules=(previous or {}).get('rules',[])
+    out={'style':bounded(r.get('style',''),1000),'rules':[x if x in previous_rules else bounded(x,1000) for x in r.get('rules',[])],'faq':[],'conflicts':[bounded(x,500) for x in r.get('conflicts',[])]}
+    for f in r.get('faq',[]):
+        require(isinstance(f,dict),'FAQ 오류',422);out['faq'].append({'q':bounded(f.get('q',''),500),'a':bounded(f.get('a',''),2000)})
+    return out
+
 @app.patch('/api/training/{i}/review')
 def review(i:str,body:dict,ws=Depends(ident)):
     with db(True) as c:
         j=one(c,'SELECT * FROM training WHERE id=? AND ws=?',(i,ws));require(j and j['state']=='review','검토 중인 교육만 편집 가능',409)
-        r=body.get('result');require(isinstance(r,dict),'형식 오류',422)
-        for k in ['rules','faq','conflicts']:require(isinstance(r.get(k,[]),list) and len(r.get(k,[]))<=(200 if k=='faq' else 100),'교육 항목 오류',422)
-        out={'style':bounded(r.get('style',''),1000),'rules':[bounded(x,1000) for x in r.get('rules',[])],'faq':[],'conflicts':[bounded(x,500) for x in r.get('conflicts',[])]}
-        for f in r.get('faq',[]):
-            require(isinstance(f,dict),'FAQ 오류',422);out['faq'].append({'q':bounded(f.get('q',''),500),'a':bounded(f.get('a',''),2000)})
+        out=validated_training_result(body.get('result'))
         c.execute('UPDATE training SET result=? WHERE id=?',(dump(out),i))
     return {'ok':True}
 
@@ -94,6 +99,14 @@ def apply_change(c,b,r,s):
     c.execute("UPDATE booking_change SET state='approved' WHERE id=?",(r['id'],))
     event(c,b['ws'],'booking','예약 '+('취소' if r['action']=='cancel' else '변경')+' 확정',b['id'])
 
+def customer_change_booking(c,v,i):
+    ws=v['ws'];w=getw(c,ws);s=loads(w['settings'])
+    require(w['enabled'] and 'change_booking' in entitlements(w) and s['modes'].get('change')!='off')
+    b=one(c,'SELECT * FROM booking WHERE ws=? AND id=? AND visitor=?',(ws,i,v['token']))
+    require(b and b['status']=='confirmed','변경 가능한 본인 예약 없음',404)
+    require(datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'지난 예약은 변경할 수 없습니다.',409)
+    return s,b
+
 @app.post('/api/customer/bookings/{i}/change')
 def customer_change(i:str,body:dict):
     with db(True) as c:
@@ -101,7 +114,8 @@ def customer_change(i:str,body:dict):
         if v.get('agent'):
             import brand_calendar
             return brand_calendar.customer_change(c,v,i,body)
-        ws=v['ws'];w=getw(c,ws);s=loads(w['settings']);require(w['enabled'] and 'change_booking' in entitlements(w) and s['modes'].get('change')!='off');b=one(c,'SELECT * FROM booking WHERE ws=? AND id=? AND visitor=?',(ws,i,v['token']));require(b and b['status']=='confirmed','변경 가능한 본인 예약 없음',404);require(datetime.fromisoformat(b['start'])>datetime.now(timezone.utc),'지난 예약은 변경할 수 없습니다.',409);require(body.get('confirmed') is True,'고객 최종 확인 필요',422)
+        ws=v['ws'];s,b=customer_change_booking(c,v,i)
+        require(body.get('confirmed') is True,'고객 최종 확인 필요',422)
         action=body.get('action');require(action in ['cancel','change'],'요청 유형 오류',422);a=z=None
         if action=='change':a,z=interval(s,body.get('start',''));require(available(c,ws,a,z,i,s['buffer'],b['resource']),'예약 시간 충돌',409)
         require(not one(c,"SELECT id FROM booking_change WHERE booking=? AND state='pending'",(i,)),'이미 승인 대기 중인 요청이 있습니다.',409)

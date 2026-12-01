@@ -22,15 +22,24 @@ with sync_playwright() as pw:
     for width in (1440, 390):
         page = browser.new_page(viewport={"width": width, "height": 960}, has_touch=width < 600)
         page.set_default_timeout(7000)
+        def configured_google(route):
+            response = route.fetch()
+            route.fulfill(response=response, json={**response.json(), "google_configured": True})
+
+        def google_endpoint(route):
+            route.fulfill(content_type="text/html", body="<h1>Google OAuth via /auth/google</h1>")
+
+        page.route("**/api/config", configured_google)
+        page.route("**/auth/google", google_endpoint)
         page.goto(BASE, wait_until="networkidle")
-        page.get_by_role("button", name="Google로 시작하기").click()
-        expect(page.get_by_role("heading", name="CS AI 시작하기")).to_be_visible()
-        expect(page.get_by_role("button", name="Google로 계속하기")).to_be_visible()
-        capture(page, "login-after", width)
-        page.get_by_role("button", name="네이버 로그인 안내").click()
-        expect(page.get_by_role("dialog", name="준비 중")).to_be_visible()
-        page.keyboard.press("Escape")
-        expect(page.get_by_role("button", name="네이버 로그인 안내")).to_be_focused()
+        expect(page.get_by_role("link", name="서비스 이용약관")).to_be_attached()
+        start = page.get_by_role("button", name="Google로 시작하기")
+        start.focus()
+        start.press("Enter")
+        expect(page).to_have_url(BASE + "/auth/google")
+        expect(page.get_by_role("heading", name="Google OAuth via /auth/google")).to_be_visible()
+        page.unroute("**/api/config", configured_google)
+        page.unroute("**/auth/google", google_endpoint)
 
         page.goto(BASE + "/auth/demo", wait_until="networkidle")
         policy = page.locator(".policy-consent")
@@ -82,6 +91,7 @@ with sync_playwright() as pw:
 
         page.goto(BASE + "/#credits", wait_until="networkidle")
         if page.get_by_role("button", name="로컬 테스트 충전").count():
+            page.get_by_role("button", name="선택한 팩 담기").click()
             page.get_by_role("button", name="로컬 테스트 충전").click()
             checkout = page.get_by_role("dialog", name="테스트 주문 확인")
             finish = checkout.get_by_role("button", name="테스트 결제 완료")
@@ -98,10 +108,9 @@ with sync_playwright() as pw:
                 finish.click()
             assert payment.value.ok and payment.value.json()["status"] == "paid"
             expect(checkout).to_be_hidden()
-        if width < 600:
-            page.get_by_role("button", name="메뉴 열기").click()
+        page.goto(BASE + "/?desk=1#consultation-center", wait_until="networkidle")
         page.get_by_role("button", name="로그아웃").click()
-        expect(page.get_by_role("heading", name="CS AI 시작하기")).to_be_visible()
+        expect(page.get_by_role("button", name="Google로 시작하기")).to_be_visible()
         assert page.request.get(BASE + "/api/me").status == 401
         assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth")
         page.close()

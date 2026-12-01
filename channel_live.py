@@ -22,11 +22,33 @@ def init_channels():
         CREATE TABLE IF NOT EXISTS channel_customer_thread(ws TEXT NOT NULL,thread TEXT NOT NULL,channel TEXT NOT NULL,connection TEXT NOT NULL,customer_hash TEXT NOT NULL,PRIMARY KEY(ws,thread));
         CREATE INDEX IF NOT EXISTS channel_customer_lookup ON channel_customer_thread(ws,channel,connection,customer_hash);
         CREATE TABLE IF NOT EXISTS channel_job_thread(ws TEXT NOT NULL,job TEXT NOT NULL,thread TEXT NOT NULL,PRIMARY KEY(ws,job));
+        CREATE TABLE IF NOT EXISTS channel_booking_offer(ws TEXT NOT NULL,thread TEXT NOT NULL,job TEXT NOT NULL,booking TEXT NOT NULL,PRIMARY KEY(ws,thread));
         CREATE TABLE IF NOT EXISTS channel_staff_outbox(id TEXT PRIMARY KEY,ws TEXT NOT NULL,thread TEXT NOT NULL,client TEXT NOT NULL,channel TEXT NOT NULL,link_hash TEXT NOT NULL,partner TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,error TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,UNIQUE(ws,thread,client));
         CREATE TABLE IF NOT EXISTS channel_job(id TEXT PRIMARY KEY,ws TEXT NOT NULL,channel TEXT NOT NULL,event_key TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,error TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,UNIQUE(ws,channel,event_key));
         ''')
 init_channels()
 def enabled():return os.getenv('ENABLE_CHANNEL_WEBHOOKS','0')=='1' and APP_URL.startswith('https://')
+def channel_webhook_origin(ch):
+    if ch not in ('naver','kakao'):return ''
+    configured=os.getenv(ch.upper()+'_WEBHOOK_ORIGIN','').strip().rstrip('/')
+    if not configured:return ''
+    try:
+        parsed=urlsplit(configured)
+        if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            return ''
+    except ValueError:
+        return ''
+    return configured
+
+def channel_webhooks_enabled(ch):
+    return enabled() or (bool(channel_webhook_origin(ch)) and os.getenv('ENABLE_'+ch.upper()+'_WEBHOOK')=='1')
+
+def active_channel_job_scopes():
+    return (None,) if enabled() else tuple(ch for ch in ('naver','kakao') if channel_webhooks_enabled(ch))
+
+def webhook_url(ch,secret):
+    return (channel_webhook_origin(ch) or APP_URL)+'/hooks/'+ch+'/'+secret
+
 def telegram_enabled():return enabled() and os.getenv('ENABLE_TELEGRAM_CHANNEL')=='1'
 def digest(s):return hashlib.sha256(s.encode()).hexdigest()
 def lock_text(t):return encryption().encrypt(t.encode()).decode()
@@ -67,7 +89,7 @@ def session_key(link,user):
     return digest(link['secret_hash']+':'+user) if link['agent'] or link['channel'] in ('telegram','line','instagram') else digest(user)
 
 def staff_enabled():
-    return enabled() and os.getenv('ENABLE_NAVER_STAFF_SEND','0')=='1'
+    return channel_webhooks_enabled('naver') and os.getenv('ENABLE_NAVER_STAFF_SEND','0')=='1'
 
 def naver_success(resp):
     if not resp.is_success:return False
@@ -219,7 +241,39 @@ def status(ch:str,agent:str='',ws=Depends(ident)):
         w=validate_scope(c,ws,agent);require(ch in entitlements(w));r=scoped_link(c,ws,ch,agent)
         jobs=rows(c,"SELECT j.id,j.status,j.error,j.created FROM channel_job j LEFT JOIN channel_job_scope s ON s.ws=j.ws AND s.job=j.id WHERE j.ws=? AND j.channel=? AND COALESCE(s.agent,'')=? ORDER BY j.rowid DESC LIMIT 30",(ws,ch,agent))
         live=permitted_link(c,w,r)
-    return {'configured':enabled(),'saved':bool(r),'active':bool(r and r['active'] and live and enabled()),'partner':r['partner'] if r else '', 'webhook':APP_URL+'/hooks/'+ch+'/'+unlock(r['secret']) if r else '', 'jobs':jobs,'agent':agent}
+        verified = bool(ch == 'kakao' and r and one(c, '''
+            SELECT j.id FROM channel_customer_thread t
+            JOIN channel_job_thread jt ON jt.ws=t.ws AND jt.thread=t.thread
+            JOIN channel_job j ON j.ws=jt.ws AND j.id=jt.job AND j.channel=t.channel
+            WHERE t.ws=? AND t.channel=? AND t.connection=? AND j.status='sent' LIMIT 1
+        ''', (ws, ch, r['secret_hash'])))
+    return {'configured':channel_webhooks_enabled(ch),'saved':bool(r),'active':bool(r and r['active'] and live and channel_webhooks_enabled(ch)),'requested_active':bool(r and r['active']),'partner':r['partner'] if r else '', 'webhook':webhook_url(ch,unlock(r['secret'])) if r else '', 'jobs':jobs,'agent':agent,'verified':verified}
+
+@app.post('/api/integrations/channels/naver/prepare')
+def prepare_naver(body:dict,ws=Depends(ident)):
+    agent=bounded(body.get('agent',''),100)
+    with db() as c:
+        w=validate_scope(c,ws,agent)
+        require('naver' in entitlements(w))
+        require(not agent or not one(c,'SELECT agent FROM archived_brand WHERE ws=? AND agent=?',
+                                     (ws,agent)), '보관된 브랜드입니다.',409)
+        link=scoped_link(c,ws,'naver',agent)
+    if link:
+        return {'webhook':webhook_url('naver',unlock(link['secret'])),'configured':channel_webhooks_enabled('naver')}
+    secret=secrets.token_urlsafe(32)
+    prepared=lock_text(dump({'ws':ws,'agent':agent,'channel':'naver','secret':secret}))
+    return {'webhook':webhook_url('naver',secret),'configured':channel_webhooks_enabled('naver'),'prepared':prepared}
+
+
+def prepared_naver_secret(ticket,ws,agent):
+    try:
+        data=loads(encryption().decrypt(bounded(ticket,1024).encode(),ttl=1800).decode())
+    except Exception:
+        fail(422,'준비한 URL이 만료됐어요. 준비하기를 다시 눌러 주세요.')
+    require(data['ws']==ws and data['agent']==agent and data['channel']=='naver',
+            '현재 상담원의 수신 URL을 다시 준비해 주세요.',422)
+    return data['secret']
+
 
 @app.post('/api/integrations/channels/{ch}')
 def setup(ch:str,body:dict,ws=Depends(ident)):
@@ -236,12 +290,20 @@ def setup(ch:str,body:dict,ws=Depends(ident)):
         main=scoped_link(c,ws,ch)
         require(not (agent and main and main['partner']==partner),'다른 브랜드에 연결된 채널입니다.',409)
         require(not one(c,'SELECT agent FROM channel_brand_link WHERE ws=? AND channel=? AND partner=? AND agent<>?',(ws,ch,partner,agent)),'다른 브랜드에 연결된 채널입니다.',409)
-        old=scoped_link(c,ws,ch,agent);st=unlock(old['secret']) if old and old['partner']==partner else secrets.token_urlsafe(32)
-        active=int(body.get('active') is True);require(not active or enabled(),'HTTPS 및 서버 연동 활성화 필요',503)
+        old=scoped_link(c,ws,ch,agent)
+        ticket=body.get('prepared') if ch=='naver' else None
+        if old and old['partner']==partner:
+            st=unlock(old['secret'])
+        elif ticket:
+            require(not old,'다른 설정이 먼저 저장됐어요. 연동 설정을 다시 열어 주세요.',409)
+            st=prepared_naver_secret(ticket,ws,agent)
+        else:
+            st=secrets.token_urlsafe(32)
+        active=int(body.get('active') is True);require(not active or channel_webhooks_enabled(ch),'HTTPS 및 서버 연동 활성화 필요',503)
         args=(digest(st),lock_text(st),lock_text(cred),partner,active)
         if agent:c.execute('INSERT INTO channel_brand_link VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(ws,agent,channel) DO UPDATE SET secret_hash=excluded.secret_hash,secret=excluded.secret,credential=excluded.credential,partner=excluded.partner,active=excluded.active',(ws,agent,ch,*args))
         else:c.execute('INSERT INTO channel_link VALUES(?,?,?,?,?,?,?) ON CONFLICT(ws,channel) DO UPDATE SET secret_hash=excluded.secret_hash,secret=excluded.secret,credential=excluded.credential,partner=excluded.partner,active=excluded.active',(ws,ch,*args))
-    return {'webhook':APP_URL+'/hooks/'+ch+'/'+st,'active':bool(active),'agent':agent}
+    return {'webhook':webhook_url(ch,st),'active':bool(active),'agent':agent}
 
 @app.post('/api/integrations/channels/{ch}/disconnect')
 def disconnect(ch:str,agent:str='',ws=Depends(ident)):
@@ -260,7 +322,7 @@ def disconnect(ch:str,agent:str='',ws=Depends(ident)):
     return {'ok':True}
 @app.post('/hooks/{ch}/{secret}')
 def ingress(ch:str,secret:str,body:dict,req:Request):
-    require(enabled() and (ch in ['naver','kakao'] or ch=='telegram' and telegram_enabled()),'연동 비활성화',404)
+    require(channel_webhooks_enabled(ch) and (ch in ['naver','kakao'] or ch=='telegram' and telegram_enabled()),'연동 비활성화',404)
     with db(True) as c:
         link=link_by_hash(c,ch,digest(secret));require(link,'채널 인증 실패',404);ws=link['ws'];w=getw(c,ws);require(permitted_link(c,w,link),'상담 비활성화',403);limit('hook:'+ws+':'+ch,120)
         if ch=='naver':
@@ -284,19 +346,54 @@ def ingress(ch:str,secret:str,body:dict,req:Request):
             c.execute('INSERT INTO channel_job_scope VALUES(?,?,?)',(ws,job,link['agent']))
     return {'version':'2.0','useCallback':True} if ch=='kakao' else Response(status_code=200)
 
-def process_one(ws=None):
+def external_booking_reply(ws,thread,token,job,text,settings,result=None):
+    from app import draft, confirm
+    from fastapi import HTTPException
+
+    if text.strip() == '확정완료':
+        with db() as c:
+            offer=one(c,"SELECT o.booking FROM channel_booking_offer o JOIN channel_job j ON j.ws=o.ws AND j.id=o.job WHERE o.ws=? AND o.thread=? AND j.status='sent'",(ws,thread))
+            if not offer:
+                return '확인할 예약 제안이 없어요. 원하시는 날짜와 시간을 알려 주세요.'
+            booking=offer['booking']
+            key=one(c,'SELECT token FROM booking WHERE ws=? AND id=? AND visitor=?',(ws,booking,token))
+        if not key:
+            return '예약 제안이 만료됐어요. 원하시는 날짜와 시간을 다시 알려 주세요.'
+        try:
+            state=confirm(booking,{'token':token,'confirmation':key['token']})['status']
+        except HTTPException as exc:
+            if exc.status_code not in (403,404,409):raise
+            return '예약 가능 시간이나 조건이 바뀌었어요. 원하시는 시간을 다시 알려 주세요.'
+        return {'confirmed':'예약이 확정됐어요.','pending_payment':'예약 요청을 접수했어요. 결제를 확인한 뒤 확정해요.','pending':'예약 요청을 접수했어요. 담당자가 확인한 뒤 확정해요.'}.get(state,'현재 예약 상태는 담당자에게 확인해 주세요.')
+
+    data=result.get('bookingData') or {}
+    resources=settings.get('resources') or []
+    if not data.get('date') or not data.get('time') or result.get('missing') or len(resources)!=1:
+        return None
+    try:
+        offer=draft({'token':token,'start':data['date']+'T'+data['time'],'payload':data.get('payload') or {},'resource':resources[0]['id'],'version':settings['template_version']})
+    except HTTPException as exc:
+        if exc.status_code in (403,409,422):return None
+        raise
+    with db(True) as c:
+        c.execute('INSERT INTO channel_booking_offer VALUES(?,?,?,?) ON CONFLICT(ws,thread) DO UPDATE SET job=excluded.job,booking=excluded.booking',(ws,thread,job,offer['id']))
+    return f"{data['date']} {data['time']} 예약을 요청할까요? 이 일정으로 진행하려면 확정완료라고 답해 주세요."
+
+
+def process_one(ws=None,channel=None):
     """Returns True if a job was handled. Ambiguous outbound failure is not auto-retried."""
     with db(True) as c:
         # Stale claims are marked unknown, not retried. Allow a later message to proceed.
         c.execute("UPDATE channel_job SET status='failed',error='처리 결과 미확인 · 재전송 금지',body='',updated=? WHERE status='running' AND updated<?",(now(),now()-900))
         sql="SELECT * FROM channel_job j WHERE status='queued' AND NOT EXISTS(SELECT 1 FROM channel_staff_outbox o WHERE o.ws=j.ws AND o.channel=j.channel AND o.status='running') AND NOT EXISTS(SELECT 1 FROM channel_job r WHERE r.ws=j.ws AND r.channel=j.channel AND r.status='running')";args=()
         if ws:sql+=' AND j.ws=?';args=(ws,)
+        if channel:sql+=' AND j.channel=?';args+= (channel,)
         j=one(c,sql+' ORDER BY rowid LIMIT 1',args)
         if not j:return False
         c.execute("UPDATE channel_job SET status='running',updated=? WHERE id=?",(now(),j['id']))
     state='sent';error='';ch=j['channel'];ws=j['ws']
     try:
-        if not enabled():raise RuntimeError('연동 비활성화')
+        if not channel_webhooks_enabled(ch):raise RuntimeError('연동 비활성화')
         if now()-j['created']>(55 if ch=='kakao' else 240):raise RuntimeError('메시지 처리 기한 초과')
         body=loads(unlock(j['body']))
         with db(True) as c:
@@ -318,8 +415,30 @@ def process_one(ws=None):
             c.execute('INSERT INTO channel_customer_thread VALUES(?,?,?,?,?) ON CONFLICT(ws,thread) DO NOTHING',(ws,tid,ch,link['secret_hash'],external))
             c.execute('INSERT INTO channel_job_thread VALUES(?,?,?) ON CONFLICT(ws,job) DO NOTHING',(ws,j['id'],tid))
             c.execute('INSERT INTO channel_destination VALUES(?,?,?,?,?,?,?) ON CONFLICT(ws,thread) DO UPDATE SET updated=excluded.updated',(ws,tid,ch,link['secret_hash'],link['partner'],lock_text(body['user']) if ch in ('naver','telegram') else '',now()))
-        r=chat({'token':token,'message':body['text'],'clientMessageId':j['id']});reply=r['reply']
-        if r.get('booking') or r.get('workDraft'):reply='예약 가능한 시간과 정보 확인은 다음 공식 상담 링크에서 진행해 주세요.\n'+APP_URL+'/c/'+(profile['slug'] if profile else w['slug'])
+            first_link=(settings.get('external_first_link') or '') if ch in ('kakao','naver') and not agent else ''
+            if first_link and one(c,"SELECT j.id FROM channel_job_thread jt JOIN channel_job j ON j.ws=jt.ws AND j.id=jt.job WHERE jt.ws=? AND jt.thread=? AND j.channel=? AND j.status='sent' LIMIT 1",(ws,tid,ch)):
+                first_link=''
+            import workflow_controls
+            channel_booking=(ch in ('kakao','naver') and not agent and settings.get('external_booking_confirmation') is True
+                and 'calendar' in entitlements(w) and settings['modes'].get('booking') != 'off'
+                and not workflow_controls.paused_by(workflow_controls.pause_scopes(c,ws),agent,ch)
+                and not one(c,'SELECT id FROM thread WHERE ws=? AND id=? AND manual=1',(ws,tid)))
+            confirming=channel_booking and body['text'].strip()=='확정완료'
+            if channel_booking and not confirming:c.execute('DELETE FROM channel_booking_offer WHERE ws=? AND thread=?',(ws,tid))
+        if confirming:
+            reply=external_booking_reply(ws,tid,token,j['id'],body['text'],settings)
+            r={}
+            with db(True) as c:
+                c.execute('INSERT INTO message VALUES(?,?,?,?,?,?)',(uid(),ws,tid,'user',body['text'],now()))
+                c.execute('INSERT INTO message VALUES(?,?,?,?,?,?)',(uid(),ws,tid,'assistant',reply,now()))
+        else:
+            r=chat({'token':token,'message':body['text'],'clientMessageId':j['id']});reply=r['reply']
+        if r.get('booking') or r.get('workDraft'):
+            proposed=external_booking_reply(ws,tid,token,j['id'],body['text'],settings,r) if channel_booking and r.get('booking') and not r.get('manual') else None
+            reply=proposed or '예약 가능한 시간과 정보 확인은 다음 공식 상담 링크에서 진행해 주세요.\n'+APP_URL+'/c/'+(profile['slug'] if profile else w['slug'])
+        elif first_link and not confirming:
+            footer='\n\n업체 안내: '+first_link
+            reply=reply[:1000-len(footer)]+footer
         if ch=='instagram':ok=True;state='held'
         elif ch in ('naver','telegram','line') and r.get('manual') and not r.get('ownerHandoff'):ok=True;state='held'
         elif ch=='line':
@@ -339,4 +458,6 @@ def process_one(ws=None):
     return True
 @app.post('/api/integrations/channel-jobs/process')
 def process(ws=Depends(ident)):
-    require(enabled(),'연동 비활성화',503);return {'processed':process_staff_one(ws) or process_one(ws)}
+    scopes=active_channel_job_scopes()
+    require(scopes,'연동 비활성화',503)
+    return {'processed':process_staff_one(ws) or any(process_one(ws,channel=ch) for ch in scopes)}
