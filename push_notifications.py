@@ -15,6 +15,8 @@ def preferences(c,sub):
     return {'kinds':loads(r['kinds']),'silent':bool(r['silent'])} if r else {'kinds':list(EVENT_RIGHTS),'silent':False}
 def payload(event,silent=False):
     kind=event.get('kind','')
+    if kind == 'unknown':
+        return {'title':'CS AI · 미학습 질문 확인','body':'관리자 화면에서 확인하세요.','kind':kind,'event':event['id'],'silent':bool(silent),'route':'education','question':event.get('ref','')}
     return {'title':'CS AI · '+EVENT_LABELS.get(kind,'업무 알림'),'body':'관리자 화면에서 확인하세요.','kind':kind,'event':event['id'],'silent':bool(silent),'route':'inbox' if kind in ('handoff','handoff_urgent','manual_message','unanswered','new','unknown') else 'calendar' if kind in ('booking','brand_booking') else 'alerts'}
 HOSTS={'fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com'}
 

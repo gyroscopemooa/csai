@@ -111,7 +111,20 @@ def register(app,ident):
     def training_compare(job:str,ws=Depends(ident)):
         with db() as c:
             j=one(c,'SELECT source,result,state FROM training WHERE ws=? AND id=?',(ws,job));require(j and j['state']=='review' and j['result'],'검토할 교육 결과 없음',404)
-            return compare_knowledge(knowledge(c,ws,loads(j['source']).get('agent','')),loads(j['result']))
+            agent=loads(j['source']).get('agent','')
+            current=knowledge(c,ws,agent)
+            proposed=loads(j['result'])
+            comparison=compare_knowledge(current,proposed)
+            from knowledge_retrieval import hours_questions
+            matching=hours_questions(proposed.get('faq',[]))
+            if matching:
+                profile=one(c,'SELECT settings FROM agent_profile WHERE ws=? AND id=?',(ws,agent)) if agent else None
+                comparison['hours_review']={
+                    'configured':loads((profile or getw(c,ws))['settings']).get('hours',''),
+                    'existing':hours_questions(current.get('faq',[]))[-5:],
+                    'proposed':matching[:5],
+                }
+            return comparison
     @app.get('/api/quality/version/{version}/compare')
     def version_compare(version:str,agent:str='',ws=Depends(ident)):
         with db() as c:

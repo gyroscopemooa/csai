@@ -68,6 +68,28 @@ def chat_profile(s):
     p=s.get('chat_profile') or {}
     return {'show_at_start':p.get('show_at_start') is True,'title':p.get('title',''),'message':p.get('message',''),'photo':p.get('photo',''),'links':p.get('links',[]),'contacts':p.get('contacts',[]),'notice_mode':p.get('notice_mode','manual'),'manual_notice':s.get('notice','')}
 
+def normalize_profile_photo(data):
+    require(isinstance(data,str) and len(data)<=6666668,'이미지는 5MB 이하여야 합니다.',422)
+    if data:
+        try:
+            raw=base64.b64decode(data,validate=True)
+            require(len(raw)<=5000000,'이미지 용량 초과',422)
+            with Image.open(io.BytesIO(raw)) as im:
+                require(im.format in ('PNG','JPEG','WEBP') and im.width*im.height<=16000000,'지원하지 않는 이미지입니다.',422)
+                cover=ImageOps.exif_transpose(im).convert('RGBA' if 'A' in im.getbands() or 'transparency' in im.info else 'RGB')
+                cover.thumbnail((1200,1200),Image.Resampling.LANCZOS)
+                for quality in (84,76,68,60):
+                    o=io.BytesIO();cover.save(o,format='WEBP',quality=quality,method=4)
+                    if o.tell()<=400000:break
+                while o.tell()>400000 and max(cover.size)>320:
+                    cover.thumbnail(tuple(max(1,int(n*0.8)) for n in cover.size),Image.Resampling.LANCZOS)
+                    o=io.BytesIO();cover.save(o,format='WEBP',quality=68,method=4)
+                require(o.tell()<=400000,'이미지 최적화 용량 초과',422)
+                return 'data:image/webp;base64,'+base64.b64encode(o.getvalue()).decode()
+        except Exception:raise HTTPException(422,'5MB 이하 PNG·JPEG·WebP 이미지를 선택하세요.')
+    return ''
+
+
 @app.get('/api/chat-profile')
 def get_chat_profile(agent:str='',ws=Depends(ident)):
     with db() as c:
@@ -123,25 +145,7 @@ def save_chat_profile(body:dict,ws=Depends(ident)):
                 out.append({'kind':kind,'name':name.strip(),'value':value})
             p['contacts']=out
         if 'photo' in body:
-            data=body['photo'];require(isinstance(data,str) and len(data)<=6666668,'이미지는 5MB 이하여야 합니다.',422)
-            if data:
-                try:
-                    raw=base64.b64decode(data,validate=True)
-                    require(len(raw)<=5000000,'이미지 용량 초과',422)
-                    with Image.open(io.BytesIO(raw)) as im:
-                        require(im.format in ('PNG','JPEG','WEBP') and im.width*im.height<=16000000,'지원하지 않는 이미지입니다.',422)
-                        cover=ImageOps.exif_transpose(im).convert('RGBA' if 'A' in im.getbands() or 'transparency' in im.info else 'RGB')
-                        cover.thumbnail((1200,1200),Image.Resampling.LANCZOS)
-                        for quality in (84,76,68,60):
-                            o=io.BytesIO();cover.save(o,format='WEBP',quality=quality,method=4)
-                            if o.tell()<=400000:break
-                        while o.tell()>400000 and max(cover.size)>320:
-                            cover.thumbnail(tuple(max(1,int(n*0.8)) for n in cover.size),Image.Resampling.LANCZOS)
-                            o=io.BytesIO();cover.save(o,format='WEBP',quality=68,method=4)
-                        require(o.tell()<=400000,'이미지 최적화 용량 초과',422)
-                        p['photo']='data:image/webp;base64,'+base64.b64encode(o.getvalue()).decode()
-                except Exception:raise HTTPException(422,'5MB 이하 PNG·JPEG·WebP 이미지를 선택하세요.')
-            else:p['photo']=''
+            p['photo']=normalize_profile_photo(body['photo'])
         s['chat_profile']={k:v for k,v in p.items() if k!='manual_notice'}
         if a:c.execute('UPDATE agent_profile SET settings=? WHERE ws=? AND id=?',(dump(s),ws,a['id']))
         else:c.execute('UPDATE workspace SET settings=? WHERE id=?',(dump(s),ws))

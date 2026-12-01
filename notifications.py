@@ -3,6 +3,7 @@ Claims are serialized in SQLite; ambiguous delivery stays failed for operator re
 """
 from store import *
 import httpx
+from urllib.parse import urlencode
 ALLOWED={'handoff':'new_alert','handoff_urgent':'new_alert','unanswered':'new_alert','unknown':'unknown_alert','booking':'booking_alert','new':'new_alert','report':'report'}
 
 def live_enabled():
@@ -27,6 +28,9 @@ def dispatch(ws, batch=10):
                     w=getw(c,ws);latest=one(c,'SELECT * FROM notification_config WHERE ws=? AND enabled=1',(ws,))
                     if not latest or latest['email']!=cfg['email'] or (w.get('owner_email') or '').lower()!=cfg['email'].lower() or not {'email',ALLOWED[x['kind']]}.issubset(entitlements(w)) or loads(w['settings'])['modes'].get('email')=='off':raise RuntimeError('알림 설정 변경')
                 subject='CS AI 업무 알림';body='새로운 업무 알림이 있습니다.\n관리자 페이지에서 확인: '+APP_URL
+                if x['kind']=='unknown':
+                    subject='CS AI 미학습 질문 확인'
+                    body='AI가 답하지 못한 질문이 있습니다.\n질문 확인 및 답변 교육: '+APP_URL.rstrip('/')+'/?'+urlencode({'improve':x['ref']})+'#education'
                 if x['kind']=='report':
                     with db() as c:report=one(c,'SELECT summary,period FROM report_history WHERE ws=? AND id=?',(ws,x['ref']))
                     if report:

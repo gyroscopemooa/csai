@@ -415,9 +415,9 @@ def process_one(ws=None,channel=None):
             c.execute('INSERT INTO channel_customer_thread VALUES(?,?,?,?,?) ON CONFLICT(ws,thread) DO NOTHING',(ws,tid,ch,link['secret_hash'],external))
             c.execute('INSERT INTO channel_job_thread VALUES(?,?,?) ON CONFLICT(ws,job) DO NOTHING',(ws,j['id'],tid))
             c.execute('INSERT INTO channel_destination VALUES(?,?,?,?,?,?,?) ON CONFLICT(ws,thread) DO UPDATE SET updated=excluded.updated',(ws,tid,ch,link['secret_hash'],link['partner'],lock_text(body['user']) if ch in ('naver','telegram') else '',now()))
-            first_link=(settings.get('external_first_link') or '') if ch in ('kakao','naver') and not agent else ''
-            if first_link and one(c,"SELECT j.id FROM channel_job_thread jt JOIN channel_job j ON j.ws=jt.ws AND j.id=jt.job WHERE jt.ws=? AND jt.thread=? AND j.channel=? AND j.status='sent' LIMIT 1",(ws,tid,ch)):
-                first_link=''
+            first_notice='\n'.join(filter(None,(settings.get('external_first_message'),settings.get('external_first_link')))) if ch in ('kakao','naver') and not agent else ''
+            if first_notice and one(c,"SELECT j.id FROM channel_job_thread jt JOIN channel_job j ON j.ws=jt.ws AND j.id=jt.job WHERE jt.ws=? AND jt.thread=? AND j.channel=? AND j.status='sent' LIMIT 1",(ws,tid,ch)):
+                first_notice=''
             import workflow_controls
             channel_booking=(ch in ('kakao','naver') and not agent and settings.get('external_booking_confirmation') is True
                 and 'calendar' in entitlements(w) and settings['modes'].get('booking') != 'off'
@@ -436,8 +436,8 @@ def process_one(ws=None,channel=None):
         if r.get('booking') or r.get('workDraft'):
             proposed=external_booking_reply(ws,tid,token,j['id'],body['text'],settings,r) if channel_booking and r.get('booking') and not r.get('manual') else None
             reply=proposed or '예약 가능한 시간과 정보 확인은 다음 공식 상담 링크에서 진행해 주세요.\n'+APP_URL+'/c/'+(profile['slug'] if profile else w['slug'])
-        elif first_link and not confirming:
-            footer='\n\n업체 안내: '+first_link
+        elif first_notice and not confirming:
+            footer='\n\n업체 안내: '+first_notice
             reply=reply[:1000-len(footer)]+footer
         if ch=='instagram':ok=True;state='held'
         elif ch in ('naver','telegram','line') and r.get('manual') and not r.get('ownerHandoff'):ok=True;state='held'

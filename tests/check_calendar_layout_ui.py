@@ -101,6 +101,9 @@ with sync_playwright() as pw:
     assert answer(created.value)["status"] == "confirmed"
 
     calendar = page.locator("#db-calendar")
+    expect(calendar.locator(f'[data-date="{FIRST}"]')).to_have_attribute(
+        "aria-label", f"{FIRST} · 일정 2건"
+    )
 
     def pick_date(day):
         month = day[:7]

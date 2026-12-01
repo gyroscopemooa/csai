@@ -3,16 +3,22 @@ from urllib.parse import urlsplit
 from store import db
 from cryptography.fernet import Fernet
 import google_calendar as gc,channel_live as cl
-import httpx
+import httpx,pytest
 
 
-def test_kakao_booking_confirmation_requires_sent_offer_and_preserves_payment_gate(monkeypatch):
+@pytest.mark.parametrize('first_message,first_link,expected_notice',[
+    ('','https://example.com/guide','https://example.com/guide'),
+    ('방문은 예약제로 운영합니다.','','방문은 예약제로 운영합니다.'),
+    ('방문은 예약제로 운영합니다.','https://example.com/guide','방문은 예약제로 운영합니다.\nhttps://example.com/guide'),
+    ('','',''),
+])
+def test_kakao_booking_confirmation_requires_sent_offer_and_preserves_payment_gate(monkeypatch,first_message,first_link,expected_notice):
     monkeypatch.setenv('INTEGRATION_ENCRYPTION_KEY',Fernet.generate_key().decode())
     monkeypatch.setenv('KAKAO_CALLBACK_HOSTS','callback.example.com')
     monkeypatch.setattr(cl,'enabled',lambda:True)
     c=setup_booking(payment=True)
     post(c,'/api/demo/billing',{'plan':'lite','addons':['auto_booking','kakao']})
-    patch(c,{'external_booking_confirmation':True,'external_first_link':'https://example.com/guide'})
+    patch(c,{'external_booking_confirmation':True,'external_first_message':first_message,'external_first_link':first_link})
     path=urlsplit(post(c,'/api/integrations/channels/kakao',{'partner':'book-bot','active':True})['webhook']).path
     replies=[]
 
@@ -28,7 +34,12 @@ def test_kakao_booking_confirmation_requires_sent_offer_and_preserves_payment_ga
         assert process_owner_job(c)
 
     chat_event(1,'영업시간')
-    assert replies[-1].endswith('https://example.com/guide')
+    if expected_notice:
+        assert replies[-1].endswith('업체 안내: '+expected_notice)
+    else:
+        assert '업체 안내:' not in replies[-1]
+    chat_event(6,'업체 위치')
+    assert '업체 안내:' not in replies[-1]
     chat_event(2,'확정완료')
     assert '확인할 예약 제안이 없어요' in replies[-1]
     when=future()[:10]

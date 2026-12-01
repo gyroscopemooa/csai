@@ -31,7 +31,7 @@ def test_quantity_and_brand_test_isolation():
     assert c.post('/api/agents',json={'create':True,'brand':'C','welcome':'C'}).status_code==409
     for agent,expected in [(a,'A 가격'),(b,'B 가격')]:
         token=post(c,'/api/session',{'test':True,'agent':agent['id']})['token']
-        assert post(c,'/api/chat',{'token':token,'message':'가격은?','clientMessageId':'one'})['reply']==expected
+        assert post(c,'/api/chat',{'token':token,'message':'가격은?','clientMessageId':'one'})['reply']=='안녕하세요! 가격 안내드릴게요.\n'+expected
     assert c.get('/api/me').json()['remaining']==298
     assert len(c.get('/api/inbox?agent='+a['id']).json())==1
     assert owner().post('/api/session',json={'test':True,'agent':a['id']}).status_code==403

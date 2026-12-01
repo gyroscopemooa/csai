@@ -212,7 +212,7 @@ const CSAISetup=(()=>{
   const history=session.aiMessages.slice(-6).map(({role,text})=>({role,text}));
   session.aiMessages.push({role:'user',text:question});
   session.aiDraft='';session.aiError='';session.aiBusy=true;
-  guide();
+  guide(true);
   try{
    const result=await api('/api/setup/ask',{question,history,page:route},undefined,{background:true});
    session.aiMessages.push({role:'assistant',text:result.reply,links:result.links});
@@ -224,7 +224,7 @@ const CSAISetup=(()=>{
   }finally{
    session.aiBusy=false;
    if(state===session&&state.guide){
-    guide();
+    guide(true);
     document.getElementById('setup-ai-question')?.focus({preventScroll:true});
    }
   }
@@ -238,8 +238,9 @@ const CSAISetup=(()=>{
   (target.matches('textarea,input,button')?target:target.querySelector('button,summary'))?.focus({preventScroll:true});
   return true;
  }
- function guide(){
+ function guide(force=false){
   const el=document.getElementById('setup-guide');if(!el||!state.guide)return;
+  if(!force&&document.activeElement?.id==='setup-ai-question'&&el.contains(document.activeElement))return;
   el.dataset.orbState=state.aiBusy?'thinking':state.aiError?'error':'idle';
   const body=el.querySelector('.setup-panel-body');
   const [text,actionLabel,destination]=prompt();
@@ -435,7 +436,7 @@ const CSAISetup=(()=>{
  function setupPanel(name,title,icon){
   return `<section id="setup-${name}" aria-labelledby="setup-${name}-title" tabindex="-1" hidden inert>
    <div class="setup-panel-inner"><header class="setup-panel-head setup-${name}-head">
-    <span class="setup-panel-title" id="setup-${name}-title">${uiIcon(icon)}<strong>${title}</strong></span>
+    <span class="setup-panel-title" id="setup-${name}-title">${name==='guide'?'<span class="setup-ai-orb" aria-hidden="true"><span class="setup-orb-disc"><span class="setup-orb-sheen"></span><span class="setup-orb-rim"></span></span></span>':uiIcon(icon)}<strong>${title}</strong></span>
     ${name==='receipt'?'<span class="setup-receipt-estimate"></span>':''}
     <button type="button" data-setup-action="close-panel" class="setup-panel-close" aria-label="${title} 닫기">${uiIcon('chevron-down')}</button>
    </header><div class="setup-panel-body"></div></div>
@@ -453,7 +454,6 @@ const CSAISetup=(()=>{
     <button type="button" data-setup-action="guide" aria-controls="setup-guide" aria-expanded="false"><span class="setup-bubble-title">${uiIcon('message-circle')}설정 도우미</span></button>
    </div>
    ${setupPanel('receipt','구독 구성','receipt')}
-   <span class="setup-ai-orb" aria-hidden="true"><span class="setup-orb-disc"><span class="setup-orb-sheen"></span><span class="setup-orb-rim"></span></span></span>
    ${setupPanel('guide','설정 도우미','message-circle')}`;
    dock.addEventListener('click',event);
    dock.addEventListener('submit',askAi);

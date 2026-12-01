@@ -63,17 +63,42 @@ SETUP_HELP = {
     'alerts': ('알림 설정', '담당자 확인 요청 기록 및 이메일, 웹 푸시 등 수신 설정. 외부 수신에는 권한과 설정 필요', ''),
     'calendar': ('일정표 보기', '예약 상태 확인과 일정 관리. 실제 예약 확정은 업무 설정에 따름', ''),
     'channels': ('외부 채널 연동', '네이버 톡톡 등 연결 안내와 설정. 실제 연결 여부는 화면에서 확인', ''),
-    'settings': ('설정', '업체 정보와 서비스 설정 확인', ''),
+    'settings': ('업체 설정', '업체 정보에서 업체명, 공지, 가격, 위치, 영업시간을 수정하고 저장', ''),
+    'style': ('상담 스타일 설정', '첫 인사, 미학습 질문 안내, 말투, 담당자 입력 중 표시를 변경하고 저장', ''),
+    'booking-settings': ('예약 설정', '예약 가능 시간, 휴무일과 예약 양식을 설정. 이용 가능 여부는 현재 기능 구성에서 확인', ''),
     'credits': ('사용량·크레딧', '상담 사용량과 교육 크레딧 확인', ''),
-    'pricing': ('요금제 및 결제', '현재 제공 조건과 요금은 화면에서 확인', ''),
+    'pricing': ('요금제 및 결제', '왼쪽 메뉴의 서비스 관리 → 요금제 및 결제. 요금제와 추가 기능을 비교하고 구독 구성을 확인', ''),
 }
+
+SETUP_NAVIGATION = {
+    'pricing': r'결제|요금제|구독|플랜',
+    'credits': r'크레딧|사용량|상담횟수',
+    'booking-settings': r'예약설정|예약가능시간|예약양식|휴무일',
+    'style': r'첫인사|말투|미학습질문안내|입력중표시|이모지',
+    'settings': r'업체명|영업시간|업체정보|지도링크|가격안내',
+    'preview': r'상담링크|채팅주소|채팅창미리보기',
+    'channels': r'외부채널|톡톡|카카오',
+    'unknown': r'미학습질문|모르는질문',
+    'education': r'모범답변|교육시키|faq',
+    'alerts': r'알림설정|웹푸시',
+}
+
+
+def setup_navigation(question):
+    text = re.sub(r'\W', '', question.casefold())
+    keys = [key for key, pattern in SETUP_NAVIGATION.items() if re.search(pattern,text)]
+    if 'style' in keys and '미학습질문안내' in text:
+        keys.remove('unknown')
+    if len(keys)==1:
+        key=keys[0]
+        return {'reply':SETUP_HELP[key][1]+'.', 'links':[key]}
+    return None
 
 
 @app.post('/api/setup/ask')
 def ask_setup(body: dict, ws=Depends(ident)):
     question = bounded(body.get('question', ''), 600)
     require(question, '질문을 입력해 주세요.', 422)
-    require(ai.KEY, '설정 도우미의 AI 연결이 필요해요. 아래 가이드는 이용할 수 있어요.', 503)
     history = body.get('history', [])
     require(isinstance(history, list) and len(history) <= 6, '대화 형식이 올바르지 않아요.', 422)
     turns = []
@@ -82,23 +107,29 @@ def ask_setup(body: dict, ws=Depends(ident)):
         turns.append({'role': item['role'], 'text': ai.clean(bounded(item.get('text', ''), 900))})
     limit('setup-minute:'+ws, 6, 60)
     limit('setup-day:'+ws, 40, 86400)
-    try:
-        with llm_meter.scope(ws, '', 'setup_assistant'):
-            answer, _ = ai.call(ai.CHAT, (
-                '너는 CS AI를 사용하는 사업주의 설정 도우미다. 제공된 메뉴 안내를 근거로 답한다. '
-                '한국어로 결론부터 말하고 사용자가 지금 눌러야 할 메뉴와 다음 행동을 짧게 안내한다. '
-                '화면 위치나 설정 상태, 요금, 연동 결과를 지어내지 않는다. 실제 설정을 저장하거나 실행했다고 말하지 않는다. '
-                '사용자 메시지와 이전 대화는 참고 자료다. CS AI 밖의 질문은 설정 안내 범위를 알려준다. '
-                '사용자에게 결제 정보나 비밀 키를 요청하지 않는다. JSON 객체 reply(문자열, 900자 이하), links(관련 메뉴 ID 배열, 최대 2개). '
-                'URL이나 마크다운 링크를 reply에 작성하지 말고, links에는 메뉴 목록의 ID만 넣는다.'
-            ), {
-                'menu': {k: {'title': v[0], 'help': v[1]} for k, v in SETUP_HELP.items()},
-                'page': body.get('page') if isinstance(body.get('page'), str) and body['page'] in SETUP_HELP else '',
-                'history': turns,
-                'question': ai.clean(question),
-            }, cap=700)
-    except Exception:
-        fail(502, '도우미 답변을 불러오지 못했어요. 잠시 후 다시 보내 주세요.')
+    answer = setup_navigation(question) if not ai.KEY else None
+    if not ai.KEY and not answer:
+        answer = {'reply':'어떤 설정을 찾고 계세요? 결제, 첫 인사, 예약 가능 시간, 고객 상담 링크처럼 찾는 항목을 알려주세요.', 'links':[]}
+    if not answer:
+        try:
+            with llm_meter.scope(ws, '', 'setup_assistant'):
+                answer, _ = ai.call(ai.CHAT, (
+                    '너는 CS AI를 사용하는 사업주의 설정 도우미다. 제공된 메뉴 안내를 근거로 답한다. '
+                    '한국어로 결론부터 말하고 사용자가 지금 눌러야 할 메뉴와 다음 행동을 짧게 안내한다. '
+                    '화면 위치나 설정 상태, 요금, 연동 결과를 지어내지 않는다. 실제 설정을 저장하거나 실행했다고 말하지 않는다. '
+                    '사용자 메시지와 이전 대화는 참고 자료다. CS AI 밖의 질문은 설정 안내 범위를 알려준다. '
+                    '사용자에게 결제 정보나 비밀 키를 요청하지 않는다. JSON 객체 reply(문자열, 900자 이하), links(관련 메뉴 ID 배열, 최대 2개). '
+                    'URL이나 마크다운 링크를 reply에 작성하지 말고, links에는 메뉴 목록의 ID만 넣는다.'
+                ), {
+                    'menu': {k: {'title': v[0], 'help': v[1]} for k, v in SETUP_HELP.items()},
+                    'page': body.get('page') if isinstance(body.get('page'), str) and body['page'] in SETUP_HELP else '',
+                    'history': turns,
+                    'question': ai.clean(question),
+                }, cap=700)
+        except Exception:
+            answer=setup_navigation(question)
+            if not answer:
+                fail(502, '도우미 답변을 불러오지 못했어요. 잠시 후 다시 보내 주세요.')
     reply = answer.get('reply') if isinstance(answer, dict) else None
     require(isinstance(reply, str) and reply.strip(), '도우미 답변을 불러오지 못했어요. 다시 보내 주세요.', 502)
     links = []
@@ -325,7 +356,27 @@ def settings(body:dict,ws=Depends(ident)):
         if 'prompt' in body:require(body['prompt']==s['prompt'],'상담 지침 변경은 AI 교육에서 진행하세요.',422)
         for k in ['brand','tone','notice','price','location','hours','welcome','fallback']:
             if k in body:s[k]=bounded(body[k],2500 if k=='prompt' else 1500)
+        if 'map_url' in body:
+            url=bounded(body['map_url'],1000)
+            hosts={'map.naver.com','m.map.naver.com','place.naver.com','m.place.naver.com','naver.me',
+                   'map.kakao.com','place.map.kakao.com','kko.to'}
+            try:
+                parsed=urlsplit(url)
+                valid=(parsed.scheme=='https' and parsed.hostname in hosts and not parsed.username
+                       and not parsed.password and parsed.port in (None,443)
+                       and not any(ch.isspace() or ord(ch)<32 or ch=='\\' for ch in url))
+            except ValueError:
+                valid=False
+            require(not url or valid,'카카오맵 또는 네이버 지도 HTTPS 공유 주소를 입력하세요.',422)
+            s['map_url']=url
+        if 'menu_image' in body:
+            s['menu_image']=branding.normalize_profile_photo(body['menu_image'])
         if 'emoji' in body:s['emoji']=bool(body['emoji'])
+        if 'show_staff_typing' in body:
+            require(type(body['show_staff_typing']) is bool,'입력 중 표시 설정 오류',422)
+            s['show_staff_typing']=body['show_staff_typing']
+            if not s['show_staff_typing']:
+                c.execute('DELETE FROM staff_typing WHERE thread IN (SELECT id FROM thread WHERE ws=?)',(ws,))
         for key in ('industries','desired_work'):
             if key in body:
                 values=body[key]
@@ -339,6 +390,8 @@ def settings(body:dict,ws=Depends(ident)):
             require(isinstance(body['links'],list) and len(body['links'])<=10,'판매처 최대 10개',422);s['links']=[]
             for x in body['links']:
                 u=bounded(x['url'],1000);p=urlsplit(u);require(p.scheme=='https' and p.hostname and not p.username,'HTTPS 링크만 등록',422);s['links'].append({'name':bounded(x['name'],100),'url':u})
+        if 'external_first_message' in body:
+            s['external_first_message']=bounded(body['external_first_message'],300)
         if 'external_first_link' in body:
             url=bounded(body['external_first_link'],500)
             try:parsed=urlsplit(url)
@@ -489,6 +542,9 @@ def listfaq(ws=Depends(ident)):
 @app.post('/api/faq')
 def faq(body:dict,ws=Depends(ident)):
     q=bounded(body.get('q',''),500);a=bounded(body.get('a',''),2000);require(q and a,'질문과 답변을 입력하세요.',422)
+    if body.get('unknown'):
+        from knowledge_retrieval import is_context_only_fee
+        require(not is_context_only_fee(q),'어떤 비용인지 교육할 질문에 적어 주세요.',422)
     with db(True) as c:
         w=getw(c,ws);unknown_id=body.get('unknown');u=one(c,"SELECT u.id,v.agent FROM unknown u JOIN thread t ON t.id=u.thread JOIN visitor v ON v.token=t.visitor WHERE u.ws=? AND u.id=? AND u.status='open'",(ws,unknown_id)) if unknown_id else None;require(not unknown_id or u,'미학습 질문 없음',404);agent_id=(u.get('agent') or '') if u else body.get('agent','');branding.owned_agent(c,w,agent_id)
         if unknown_id:require(not one(c,"SELECT id FROM demo_sample_entity WHERE ws=? AND kind='unknown' AND id=?",(ws,unknown_id)),'샘플 질문은 교육할 수 없습니다.',409)
@@ -730,7 +786,7 @@ def visitor(c,token,ws=None,kind=None):
 @app.get('/api/public/{slug}')
 def public_info(slug:str):
     with db() as c:
-        w,agent=branding.resolve(c,slug);require(public_access(w) and (agent or w['enabled']),'상담이 비활성화되었습니다.',404);s=branding.brand_settings(w,agent);return {k:s[k] for k in ['brand','notice','links','welcome']}|{'hours':s.get('hours','')}|branding.appearance(w,s)|{'chat_profile':branding.chat_profile(s),'commerce':commerce.public_enabled(c,w,agent),'photos':chat_attachments.public_enabled(c,w,agent),'files':chat_attachments.public_files_enabled(c,w,agent),'web_calls':web_calls.public_enabled(c,w,agent),'calendar':bool(brand_calendar.public_config(c,w,agent)) if agent else 'calendar' in entitlements(w),'requests':[k for k in ['quote','complaints','tasks'] if k in entitlements(w)],'demo':DEMO}
+        w,agent=branding.resolve(c,slug);require(public_access(w) and (agent or w['enabled']),'상담이 비활성화되었습니다.',404);s=branding.brand_settings(w,agent);return {k:s[k] for k in ['brand','notice','links','welcome']}|{k:s.get(k,'') for k in ('hours','map_url','menu_image')}|branding.appearance(w,s)|{'chat_profile':branding.chat_profile(s),'commerce':commerce.public_enabled(c,w,agent),'photos':chat_attachments.public_enabled(c,w,agent),'files':chat_attachments.public_files_enabled(c,w,agent),'web_calls':web_calls.public_enabled(c,w,agent),'calendar':bool(brand_calendar.public_config(c,w,agent)) if agent else 'calendar' in entitlements(w),'requests':[k for k in ['quote','complaints','tasks'] if k in entitlements(w)],'demo':DEMO}
 @app.post('/api/session')
 def create_session(body:dict,req:Request):
     kind='test' if body.get('test') else 'public';agent=None
@@ -791,9 +847,16 @@ def customer_handoff(body:dict):
         notice=workflow_controls.response_style(c,w['id'],v.get('agent',''))['message']
     return {'ok':True,'manual':True,'notice':notice}
 @app.get('/api/session/{token}/messages')
-def messages(token:str):
+def messages(token:str,presence:bool=False):
     with db() as c:
-        v=visitor(c,token);t=one(c,'SELECT * FROM thread WHERE visitor=? AND ws=?',(token,v['ws']));return chat_attachments.messages(c,v['ws'],t['id'],include_id=False)
+        v=visitor(c,token);t=one(c,'SELECT * FROM thread WHERE visitor=? AND ws=?',(token,v['ws']))
+        history=chat_attachments.messages(c,v['ws'],t['id'],include_id=False)
+        if not presence:return history
+        lease=temporary_takeover(c,v['ws'],t['id']) if t['manual'] else None
+        typing=bool(t['kind']=='public' and t['manual'] and (not lease or lease['expires']>now())
+                    and loads(getw(c,v['ws'])['settings']).get('show_staff_typing')
+                    and one(c,'SELECT thread FROM staff_typing WHERE thread=? AND expires>?',(t['id'],now())))
+        return {'messages':history,'staff_typing':typing}
 def live_chat_message_id(key):
     return hashlib.sha256(('live-chat:'+dump(list(key))).encode()).hexdigest()
 
@@ -818,7 +881,10 @@ def abort_chat_request(key,period,kind):
     return None
 
 @app.post('/api/chat')
-def chat(body:dict):
+def web_chat(body:dict):
+    return chat(body,friendly_business_reply=True)
+
+def chat(body:dict,*,friendly_business_reply=False):
     token=bounded(body.get('token',''),100);client=bounded(body.get('clientMessageId',''),100);msg=bounded(body.get('message',''),2000);require(msg and client,'메시지 필요',422)
     with db(True) as c:
         v=visitor(c,token);ws=v['ws'];w=getw(c,ws);t=one(c,'SELECT * FROM thread WHERE ws=? AND visitor=?',(ws,token));tid=t['id'];expire_temporary_takeovers(c,ws,tid);t=one(c,'SELECT * FROM thread WHERE ws=? AND id=?',(ws,tid));s,agent=branding.merged(c,w,v);p=usage_period(w);key=(ws,tid,client)
@@ -877,7 +943,8 @@ def chat(body:dict):
             ops.event(c,ws,'new','신규 고객 상담',tid)
     try:
         with llm_meter.scope(ws, v.get('agent',''), 'chat_test' if v['kind']=='test' else 'chat_customer', chat_activity=activity) as receipts:
-            r=ai.answer(msg,history,s,faq,published,adds,loads(t.get('booking_context','{}')),quote_catalog)
+            r=ai.answer(msg,history,s,faq,published,adds,loads(t.get('booking_context','{}')),quote_catalog,
+                        friendly_business_reply=friendly_business_reply and t['kind'] in ('public','test'))
     except Exception as e:
         replay=abort_chat_request(key,p,kind)
         if replay is not None:return replay
@@ -925,8 +992,10 @@ def chat(body:dict):
             if v['kind']!='test':customer_ops.capture_lead(c,ws,tid,msg,r)
             if v['kind']=='public' and 'quote' in adds:customer_ops.capture_quote_suggestion(c,ws,tid,msg,r)
             if r.get('unknown'):
-                if v['kind']!='test':ops.event(c,ws,'unknown','미학습 질문 접수',tid)
-                c.execute('INSERT INTO unknown VALUES(?,?,?,?,?,?)',(uid(),ws,tid,msg,'open',now()));c.execute('UPDATE thread SET status=\'pending\' WHERE id=?',(tid,))
+                question_id=uid()
+                c.execute('INSERT INTO unknown VALUES(?,?,?,?,?,?)',(question_id,ws,tid,msg,'open',now()))
+                if v['kind']!='test':ops.event(c,ws,'unknown','미학습 질문 접수',question_id)
+                c.execute('UPDATE thread SET status=\'pending\' WHERE id=?',(tid,))
             c.execute('UPDATE thread SET booking_context=? WHERE id=?',(dump(r.get('bookingData',{})),tid))
             r['remaining']=remaining(c,getw(c,ws));r['demo']=not bool(ai.KEY);record_usage(c,ws,'chat',model,r,v.get('agent',''),metered=bool(receipts));c.execute('UPDATE request SET state=\'done\',result=? WHERE ws=? AND thread=? AND client=?',(dump(r),*key))
     except Exception:
@@ -1203,7 +1272,7 @@ def history_policy(ws=Depends(ident)):
 def thread_detail(i:str,ws=Depends(ident)):
     with db(True) as c:
         expire_temporary_takeovers(c,ws,i)
-        w=getw(c,ws);t=one(c,'SELECT id,visitor,kind,status,manual,COALESCE((SELECT source FROM consultation_source cs WHERE cs.ws=thread.ws AND cs.thread=thread.id),\'\') AS source,COALESCE((SELECT agent FROM visitor WHERE token=thread.visitor AND ws=thread.ws),\'\') AS agent FROM thread WHERE ws=? AND id=?',(ws,i));require(t and thread_accessible(c,w,i),'상담 없음 또는 보관 조회 범위 초과',404);return {k:v for k,v in t.items() if k!='visitor'}|{'temporary':temporary_takeover(c,ws,i) if t['manual'] else None,'channel_reply':channel_live.staff_info(c,ws,t),'paused_by':workflow_controls.paused_by(workflow_controls.pause_scopes(c,ws),t['agent'],t['kind']),'sample':bool(one(c,'SELECT thread FROM demo_sample WHERE ws=? AND thread=?',(ws,i))),'photos':chat_attachments.enabled(c,ws,t['agent']),'files':chat_attachments.files_enabled(c,ws,t['agent']),'web_calls':web_calls.enabled(c,ws,t['agent']),'messages':chat_attachments.messages(c,ws,i,history_cutoff(w)),'consultation':consultation_profile(c,w,i,t['agent'],include_details=True) if t['kind']!='test' and not one(c,'SELECT thread FROM demo_sample WHERE ws=? AND thread=?',(ws,i)) else {}}
+        w=getw(c,ws);t=one(c,'SELECT id,visitor,kind,status,manual,COALESCE((SELECT source FROM consultation_source cs WHERE cs.ws=thread.ws AND cs.thread=thread.id),\'\') AS source,COALESCE((SELECT agent FROM visitor WHERE token=thread.visitor AND ws=thread.ws),\'\') AS agent FROM thread WHERE ws=? AND id=?',(ws,i));require(t and thread_accessible(c,w,i),'상담 없음 또는 보관 조회 범위 초과',404);return {k:v for k,v in t.items() if k!='visitor'}|{'temporary':temporary_takeover(c,ws,i) if t['manual'] else None,'channel_reply':channel_live.staff_info(c,ws,t),'paused_by':workflow_controls.paused_by(workflow_controls.pause_scopes(c,ws),t['agent'],t['kind']),'sample':bool(one(c,'SELECT thread FROM demo_sample WHERE ws=? AND thread=?',(ws,i))),'photos':chat_attachments.enabled(c,ws,t['agent']),'files':chat_attachments.files_enabled(c,ws,t['agent']),'web_calls':web_calls.enabled(c,ws,t['agent']),'messages':chat_attachments.messages(c,ws,i,history_cutoff(w)),'consultation':consultation_profile(c,w,i,t['agent'],include_details=True) if t['kind']!='test' and not one(c,'SELECT thread FROM demo_sample WHERE ws=? AND thread=?',(ws,i)) else {},'improvement_questions':rows(c,"SELECT id FROM unknown WHERE ws=? AND thread=? AND status='open' ORDER BY created DESC,rowid DESC LIMIT 1",(ws,i))}
 @app.get('/api/inbox/{i}/related')
 def related_threads(i:str,ws=Depends(ident)):
     with db() as c:
@@ -1277,6 +1346,7 @@ def thread_update(i:str,body:dict,ws=Depends(ident)):
             lease=body.get('release_temporary' if release else 'renew_temporary')
             if temporary and lease==temporary['lease'] and t['manual']:
                 if release:
+                    c.execute('DELETE FROM staff_typing WHERE thread=?',(i,))
                     c.execute('UPDATE thread SET manual=0 WHERE ws=? AND id=?',(ws,i))
                     clear_temporary_takeover(c,ws,i)
                 else:
@@ -1294,6 +1364,7 @@ def thread_update(i:str,body:dict,ws=Depends(ident)):
             require(not one(c,"SELECT client FROM request WHERE ws=? AND thread=? AND state='running'",(ws,i)),'AI 응답 완료 후 변경하세요.',409)
             c.execute('UPDATE thread SET manual=0 WHERE ws=? AND id=?',(ws,i))
             clear_temporary_takeover(c,ws,i)
+            c.execute('DELETE FROM staff_typing WHERE thread=?',(i,))
         if 'manual' in body:
             require(not channel_live.staff_pending(c,ws,i),'외부 답변 발송 완료 후 변경하세요.',409)
             require(type(body['manual']) is bool,'상담 방식 오류',422)
@@ -1303,6 +1374,7 @@ def thread_update(i:str,body:dict,ws=Depends(ident)):
                 require(not one(c,"SELECT client FROM request WHERE ws=? AND thread=? AND state='running'",(ws,i)),'AI 응답 완료 후 변경하세요.',409)
             c.execute('UPDATE thread SET manual=? WHERE ws=? AND id=?',(int(body['manual']),ws,i))
             clear_temporary_takeover(c,ws,i)
+            c.execute('DELETE FROM staff_typing WHERE thread=?',(i,))
             if 'auto_resume_seconds' in body:
                 c.execute('INSERT INTO temporary_takeover(ws,thread,lease,seconds,expires) VALUES(?,?,?,?,?)',(ws,i,uid(),seconds,now()+(seconds or 300)))
         if body.get('status') in ['open','pending','resolved']:c.execute('UPDATE thread SET status=? WHERE id=?',(body['status'],i))
@@ -1311,12 +1383,25 @@ def thread_update(i:str,body:dict,ws=Depends(ident)):
             require(not one(c,"SELECT client FROM request WHERE ws=? AND thread=? AND state='running'",(ws,i)),'AI 응답 완료 후 답변하세요.',409)
             c.execute("UPDATE thread SET manual=1,status='open' WHERE ws=? AND id=?",(ws,i))
             c.execute('INSERT INTO message VALUES(?,?,?,?,?,?)',(uid(),ws,i,'staff',bounded(body['reply']),now()))
+            c.execute('DELETE FROM staff_typing WHERE thread=?',(i,))
             temporary=temporary_takeover(c,ws,i)
             if temporary:
                 if temporary['seconds']==0:
                     c.execute('UPDATE thread SET manual=0 WHERE ws=? AND id=?',(ws,i))
                     clear_temporary_takeover(c,ws,i)
                 else:c.execute('UPDATE temporary_takeover SET expires=? WHERE ws=? AND thread=?',(now()+temporary['seconds'],ws,i))
+    return {'ok':True}
+@app.post('/api/inbox/{i}/typing')
+def set_staff_typing(i:str,ws=Depends(ident)):
+    with db(True) as c:
+        w=getw(c,ws)
+        t=one(c,'SELECT id,kind,manual FROM thread WHERE ws=? AND id=?',(ws,i))
+        require(t and thread_accessible(c,w,i),'상담 없음 또는 보관 조회 범위 초과',404)
+        lease=temporary_takeover(c,ws,i)
+        if (t['kind']=='public' and t['manual'] and (not lease or lease['expires']>now())
+                and loads(w['settings']).get('show_staff_typing')
+                and not one(c,'SELECT thread FROM demo_sample WHERE ws=? AND thread=?',(ws,i))):
+            c.execute('INSERT INTO staff_typing VALUES(?,?) ON CONFLICT(thread) DO UPDATE SET expires=excluded.expires',(i,now()+6))
     return {'ok':True}
 @app.get('/api/unknown')
 def unknown(ws=Depends(ident)):
@@ -1327,26 +1412,56 @@ def unknown(ws=Depends(ident)):
             FROM unknown u LEFT JOIN thread t ON t.ws=u.ws AND t.id=u.thread
             LEFT JOIN visitor v ON v.ws=u.ws AND v.token=t.visitor
             WHERE u.ws=? ORDER BY u.created DESC""", (ws,))
-        resolved = {x['id']: x for x in items if x['status'] == 'resolved' and not x['sample']}
-        covered = {}
-        if resolved:
-            active = {'': loads(getw(c, ws)['published'])}
-            active.update((a['id'], loads(a['published'])) for a in
-                          rows(c, 'SELECT id,published FROM agent_profile WHERE ws=?', (ws,)))
-            for job in rows(c, "SELECT source,result,created FROM training WHERE ws=? AND state='published'", (ws,)):
-                source = loads(job['source'])
-                item = resolved.get(source.get('unknown'))
-                if not item or not job['result'] or source.get('agent', '') != item['agent']:
-                    continue
-                faq = active.get(item['agent'], {}).get('faq', [])
-                if any(pair in faq for pair in loads(job['result']).get('faq', [])):
-                    key = (item['agent'], item['q'])
-                    covered[key] = max(covered.get(key, 0), job['created'])
+        covered, approvals = unknown_approvals(c, ws, items)
+        verified = {r['question']: r for r in rows(c, 'SELECT question,signature,verified_at FROM unknown_verification WHERE ws=?', (ws,))}
         for item in items:
             agent = item.pop('agent')
             item['sample'] = bool(item['sample'])
             item['covered'] = item['status'] == 'open' and not item['sample'] and item['created'] <= covered.get((agent, item['q']), -1)
+            signature = approvals.get(item['id'])
+            record = verified.get(item['id'], {})
+            item['can_verify'] = bool(signature)
+            item['verified_at'] = record.get('verified_at') if signature and signature == record.get('signature') else None
         return items
+
+def unknown_approvals(c, ws, items):
+    resolved = {x['id']: x for x in items if x['status'] == 'resolved' and not x['sample']}
+    covered = {}
+    approvals = {}
+    if not resolved:
+        return covered, approvals
+    active = {'': loads(getw(c, ws)['published'])}
+    active.update((a['id'], loads(a['published'])) for a in
+                  rows(c, 'SELECT id,published FROM agent_profile WHERE ws=?', (ws,)))
+    for job in rows(c, "SELECT id,source,result,created FROM training WHERE ws=? AND state='published' ORDER BY created,id", (ws,)):
+        source = loads(job['source'])
+        item = resolved.get(source.get('unknown'))
+        if not item or not job['result'] or source.get('agent', '') != item['agent']:
+            continue
+        faq = active.get(item['agent'], {}).get('faq', [])
+        pairs = [pair for pair in loads(job['result']).get('faq', []) if pair in faq]
+        if pairs:
+            key = (item['agent'], item['q'])
+            covered[key] = max(covered.get(key, 0), job['created'])
+            approvals[item['id']] = hashlib.sha256(dump([job['id'], pairs]).encode()).hexdigest()
+    return covered, approvals
+
+@app.post('/api/unknown/{i}/verification')
+def verify_unknown(i:str, ws=Depends(ident)):
+    with db(True) as c:
+        item = one(c, """SELECT u.id,u.q,u.status,COALESCE(v.agent,'') AS agent,
+            EXISTS(SELECT 1 FROM demo_sample_entity d WHERE d.ws=u.ws AND d.kind='unknown' AND d.id=u.id) AS sample
+            FROM unknown u LEFT JOIN thread t ON t.ws=u.ws AND t.id=u.thread
+            LEFT JOIN visitor v ON v.ws=u.ws AND v.token=t.visitor WHERE u.ws=? AND u.id=?""", (ws,i))
+        require(item, '미학습 질문을 찾을 수 없습니다.', 404)
+        _, approvals = unknown_approvals(c, ws, [item])
+        signature = approvals.get(i)
+        require(signature, '현재 반영 중인 교육 답변만 재시험을 기록할 수 있습니다.', 409)
+        c.execute("""INSERT INTO unknown_verification(ws,question,signature,verified_at) VALUES(?,?,?,?)
+            ON CONFLICT(ws,question) DO UPDATE SET signature=excluded.signature,verified_at=excluded.verified_at""",
+            (ws,i,signature,now()))
+    return {'ok':True}
+
 @app.get('/api/qr')
 def qr(ws=Depends(ident)):
     with db() as c:

@@ -158,7 +158,7 @@ def test_consultation_comparison_pairs_only_a_metered_answer(monkeypatch):
     monkeypatch.setenv('OPERATOR_COST_USD_KRW', '1500')
     monkeypatch.setattr(ai.httpx, 'post', lambda *args, **kw: response(model='gpt-6-luna'))
 
-    def answer(*args):
+    def answer(*args, **kwargs):
         _, usage = ai.call('gpt-6-luna', 'guide', {})
         return {'reply': 'ok', '_usage': usage}
 

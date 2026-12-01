@@ -50,6 +50,7 @@ with sync_playwright() as pw:
     assert page.locator('input[name="consent"]').evaluate("(el) => el.validity.valueMissing")
     expect(panel.locator("#memory-preview")).to_be_empty()
     panel.locator('input[name="consent"]').check()
+    panel.get_by_text("업로드 파일의 대화 날짜로 좁히기 (선택)", exact=True).locator("..").press("Enter")
     panel.locator("#memory-start").fill("2026-01-01")
     panel.locator("#memory-end").fill("2025-12-31")
     submit.click()

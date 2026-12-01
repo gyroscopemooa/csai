@@ -31,6 +31,11 @@ def grams(value):
     return {value[i:i + 2] for i in range(len(value) - 1)}
 
 
+def hours_questions(faq):
+    pattern = r'영업|운영시간|몇시.{0,8}(?:열|닫|오픈|마감)|휴무|문.{0,4}(?:열|닫)'
+    return [pair for pair in faq if re.search(pattern,normalize(pair['q']))]
+
+
 def similarity(query, question):
     a, b = grams(query), grams(question)
     return len(a & b) / max(1, len(a))
@@ -38,6 +43,119 @@ def similarity(query, question):
 
 def identity(faq):
     return normalize(faq['q']), str(faq['a'])
+
+_BOOKING_GUIDE = re.compile(
+    r'(촬영|사진촬영|상담|방문)?예약(?:은|을|이)?'
+    r'(?:어떻게(?:하나요|해요|하면되나요|하면돼요)|'
+    r'하려면(?:뭘|무엇을|어떤정보를)알려드리면(?:되나요|돼요)|방법(?:을)?알려주세요|방법(?:이)?뭔가요)'
+)
+
+
+def approved_booking_guide(query, candidates):
+    question = _BOOKING_GUIDE.fullmatch(normalize(query))
+    if not question:
+        return None
+    scope = question[1].removeprefix('사진') if question[1] else None
+    matches = {}
+    for faq in candidates:
+        candidate = _BOOKING_GUIDE.fullmatch(normalize(faq['q']))
+        if candidate:
+            other_scope = candidate[1].removeprefix('사진') if candidate[1] else None
+            if scope == other_scope and faq['a'].strip():
+                matches[faq['a'].strip()] = faq
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
+_PET_VISIT = re.compile(
+    r'(반려동물|반려견|강아지|반려묘|고양이)(?:을|를|이랑|랑|하고|와|과)?'
+    r'(?:(?:같이)?(?:데리고|데려|함께|같이)(?:방문해도|가도|와도|들어가도)|'
+    r'(?:동반|동행)(?:이|은|도|해도)?|(?:방문해도|가도|와도))'
+    r'(?:되나요|돼요|될까요|가능한가요|가능할까요|가능해요|괜찮나요|괜찮을까요|ᄀᄎ나요)'
+)
+_PET_SCOPE = {'반려동물': 'all', '반려견': 'dog', '강아지': 'dog', '반려묘': 'cat', '고양이': 'cat'}
+
+
+def approved_pet_visit(query, candidates):
+    question = _PET_VISIT.fullmatch(normalize(query))
+    if not question:
+        return None
+    scope = _PET_SCOPE[question[1]]
+    matches = {}
+    for faq in candidates:
+        candidate = _PET_VISIT.fullmatch(normalize(faq['q']))
+        if candidate and _PET_SCOPE[candidate[1]] in ('all', scope) and faq['a'].strip():
+            matches[faq['a'].strip()] = faq
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
+_PET_PHOTO = re.compile(r'촬영|사진.{0,5}찍')
+_PET_FEE = re.compile(r'요금|비용|금액|가격|돈.{0,4}더|추가.{0,4}얼마')
+_CAT_TERMS = re.compile(r'고양이|반려묘|냥이')
+_DOG_TERMS = re.compile(r'반려견|강아지|댕댕이')
+_PET_TERMS = re.compile(r'반려동물|반려견|강아지|댕댕이|고양이|반려묘|냥이')
+
+
+def is_context_only_fee(query):
+    return bool(re.fullmatch(r'(?:그럼|그러면|그경우)?(?:추가)?(?:비용|요금|가격|금액)(?:은요|이요|얼마인가요|얼마예요)?',normalize(query)))
+
+
+def pet_fee_context(query, history):
+    text = normalize(query)
+    if _PET_TERMS.search(text) and _PET_FEE.search(text):
+        return text
+    if not is_context_only_fee(text):
+        return ''
+    prior = next((normalize(x['body']) for x in reversed(history) if x['role']=='user'), '')
+    return prior + text if _PET_VISIT.fullmatch(prior) else ''
+
+
+def approved_pet_fee(context, approved):
+    scoped = [_CAT_TERMS, _DOG_TERMS]
+    requested = {term for term in scoped if term.search(context)}
+    matches = {}
+    for row in approved:
+        question = normalize(row['q'])
+        if not re.fullmatch(
+            r'(?:반려동물|반려견|강아지|고양이|반려묘)(?:을|를|이랑|랑|와|과)?(?:동반|같이가면|데려가면|같이방문하면)?'
+            r'(?:추가)?(?:비용|요금|가격|금액)(?:이|은|는)?(?:있나요|있어요|얼마인가요|얼마예요)?', question):
+            continue
+        species = {term for term in scoped if term.search(question)}
+        if species and species != requested:
+            continue
+        if row['a'].strip():
+            matches[row['a'].strip()] = row
+    return next(iter(matches.values())) if len(matches)==1 else None
+
+
+def pet_photo_candidates(query, approved, legacy, fee_context=''):
+    """Add approved evidence for pet photography fees or cat carriers."""
+    text = fee_context or normalize(query)
+    if not fee_context and not (_PET_TERMS.search(text) and _PET_PHOTO.search(text)):
+        return legacy
+    fee = bool(_PET_FEE.search(text))
+    carrier = bool(_CAT_TERMS.search(text) and re.search(r'이동장|캐리어', text))
+    if fee == carrier:
+        return legacy
+    species = (_CAT_TERMS, _DOG_TERMS)
+    requested = {kind for kind in species if kind.search(text)}
+    matches = []
+    for row in approved:
+        question = normalize(row['q'])
+        specified = {kind for kind in species if kind.search(question)}
+        if requested and specified and not requested & specified:
+            continue
+        if fee and _PET_TERMS.search(question) and _PET_FEE.search(question):
+            matches.append(row)
+        elif carrier and _CAT_TERMS.search(question) and _PET_PHOTO.search(question) and not _PET_FEE.search(question):
+            matches.append(row)
+    exact = [row for row in legacy if normalize(row['q']) == text]
+    result, seen = [], set()
+    for row in exact + matches[:2] + list(legacy):
+        key = identity(row)
+        if key not in seen:
+            result.append(row)
+            seen.add(key)
+    return result[:5]
 
 
 def select_faq(query, candidates, legacy, limit=5):
